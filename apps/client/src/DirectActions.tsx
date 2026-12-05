@@ -1,0 +1,193 @@
+import { CreationCloudInit, type CloudInitStage } from "./CreationCloudInit";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { CreationCpuMemory, type ResourceStage } from "./CreationCpuMemory";
+import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
+import { invoke } from "@tauri-apps/api/core";
+
+export type DirectActionRequest = { target: { node: string; vmid: number; type: "qemu" | "lxc" }; action: "start" | "shutdown" | "snapshot" | "restore"; snapshotName?: string; snapshot?: { name: string; description: string } };
+type Operation = { cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage } & Omit<DirectActionRequest, "snapshot" | "action"> & { action: DirectActionRequest["action"] | "create"; id: string; endpoint: string; name: string; phase: "review" | "submitting" | "running" | "cloned" | "resources_configured" | "disk_configured" | "cloud_init_configured" | "succeeded" | "failed" | "uncertain" | "cancelled" | "acknowledged"; createdAt: number; expiresAt: number; upid: string | null; note: string; snapshot?: { request: { name: string; description: string }; power: string }; restore?: { snapshot: { name: string; description: string; createdAt: number } }; creation?: { instanceId: string; planHash: string; inputs?: { request: { templateVmid: number } } } };
+const terminal = (operation: Operation) => ["succeeded", "failed", "cancelled", "acknowledged"].includes(operation.phase);
+const actionLabel = (action: Operation["action"]) => action === "create" ? "Create environment" : action === "start" ? "Start" : action === "snapshot" ? "Create snapshot of" : action === "restore" ? "Restore" : "Shut down";
+
+export function DirectActions({ connectionId, request, onClose, onSettled }: { connectionId: number; request: DirectActionRequest | null; onClose: () => void; onSettled: () => void }) {
+  const [operations, setOperations] = useState<Operation[]>([]), [review, setReview] = useState<Operation | null>(null);
+  const [working, setWorking] = useState(false), [error, setError] = useState("");
+  const [lossAccepted, setLossAccepted] = useState(false);
+  const [clearConfirmed, setClearConfirmed] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null), epoch = useRef(0), busy = useRef(false);
+  const callbacks = useRef({ onClose, onSettled }); callbacks.current = { onClose, onSettled };
+
+  function update(operation: Operation) {
+    setOperations(previous => [operation, ...previous.filter(item => item.id !== operation.id)].sort((a, b) => b.createdAt - a.createdAt));
+  }
+  async function loadHistory() {
+    const current = epoch.current;
+    try {
+      const saved = await invoke<Operation[]>("list_proxmox_actions", { connectionId });
+      if (epoch.current === current) setOperations(saved);
+    } catch (reason) { if (epoch.current === current) setError(String(reason)); }
+  }
+
+  useEffect(() => {
+    epoch.current++;
+    void loadHistory();
+    return () => { epoch.current++; };
+  }, [connectionId]);
+
+  useEffect(() => {
+    if (!request) return;
+    const current = ++epoch.current;
+    busy.current = true; setWorking(true); setError("");
+    void invoke<Operation>(request.action === "snapshot" ? "prepare_proxmox_snapshot" : request.action === "restore" ? "prepare_proxmox_restore" : "prepare_proxmox_action", request.action === "restore" ? { connectionId, target: request.target, snapshotName: request.snapshotName } : request.action === "snapshot" ? { connectionId, target: request.target, request: request.snapshot } : { connectionId, ...request }).then(result => {
+      if (epoch.current !== current) {
+        void invoke("cancel_proxmox_action", { connectionId, operationId: result.id }).catch(() => {});
+        return;
+      }
+      update(result); setLossAccepted(false); setReview(result);
+    }).catch(reason => {
+      if (epoch.current === current) { setError(String(reason)); callbacks.current.onClose(); }
+    }).finally(() => {
+      if (epoch.current === current) { busy.current = false; setWorking(false); void loadHistory(); }
+    });
+  }, [request, connectionId]);
+
+  useEffect(() => {
+    if (review && !dialog.current?.open) dialog.current?.showModal();
+    if (!review && dialog.current?.open) dialog.current.close();
+  }, [review]);
+
+  async function inspect(operation: Operation) {
+    const current = epoch.current;
+    try {
+      const next = await invoke<Operation>("read_proxmox_action", { connectionId, operationId: operation.id });
+      if (epoch.current !== current) return;
+      update(next); setError("");
+      if (!terminal(operation) && terminal(next)) callbacks.current.onSettled();
+    } catch (reason) { if (epoch.current === current) setError(String(reason)); }
+  }
+
+  useEffect(() => {
+    const pending = operations.filter(operation => operation.phase === "running" || (operation.phase === "uncertain" && operation.upid));
+    if (!pending.length || working) return;
+    let polling = false;
+    const poll = async () => {
+      if (busy.current || polling || document.visibilityState === "hidden") return;
+      polling = true;
+      try { await Promise.allSettled(pending.map(inspect)); } finally { polling = false; }
+    };
+    const timer = setInterval(poll, 2500);
+    document.addEventListener("visibilitychange", poll);
+    window.addEventListener("online", poll);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); window.removeEventListener("online", poll); };
+  }, [operations, working, connectionId]);
+
+  async function finishReview(confirm: boolean) {
+    if (!review || busy.current || (confirm && review.action === "restore" && !lossAccepted)) return;
+    const current = ++epoch.current;
+    busy.current = true; setWorking(true); setError("");
+    try {
+      const result = await invoke<Operation>(confirm ? (review.action === "restore" ? "confirm_proxmox_restore" : "confirm_proxmox_action") : "cancel_proxmox_action", { connectionId, operationId: review.id, confirmed: confirm, dataLossAccepted: lossAccepted });
+      if (epoch.current === current) update(result);
+    } catch (reason) { if (epoch.current === current) setError(String(reason)); }
+    finally {
+      if (epoch.current === current) {
+        busy.current = false; setWorking(false); setReview(null); setLossAccepted(false); callbacks.current.onClose(); void loadHistory();
+      }
+    }
+  }
+
+  async function attach(operation: Operation, upid: string) {
+    if (busy.current) return;
+    const current = ++epoch.current;
+    busy.current = true; setWorking(true); setError("");
+    try {
+      const next = await invoke<Operation>("attach_proxmox_task", { connectionId, operationId: operation.id, upid, confirmed: true });
+      if (epoch.current === current) update(next);
+    } catch (reason) { if (epoch.current === current) setError(String(reason)); }
+    finally { if (epoch.current === current) { busy.current = false; setWorking(false); } }
+  }
+
+  async function acknowledge(operation: Operation) {
+    if (busy.current) return;
+    const current = ++epoch.current;
+    busy.current = true; setWorking(true); setError("");
+    try {
+      const next = await invoke<Operation>("acknowledge_proxmox_action", { connectionId, operationId: operation.id, confirmed: true });
+      if (epoch.current === current) { update(next); callbacks.current.onSettled(); }
+    } catch (reason) { if (epoch.current === current) setError(String(reason)); }
+    finally { if (epoch.current === current) { busy.current = false; setWorking(false); } }
+  }
+
+  async function clearHistory(event: FormEvent) {
+    event.preventDefault();
+    if (!clearConfirmed || busy.current) return;
+    ++epoch.current; busy.current = true; setWorking(true); setError("");
+    try {
+      await invoke("clear_proxmox_history", { connectionId, confirmed: true });
+      setClearConfirmed(false); await loadHistory();
+    } catch (reason) { setError(String(reason)); }
+    finally { busy.current = false; setWorking(false); }
+  }
+
+  return <section className="panel direct-actions" aria-label="Action history">
+    <header className="panel-header"><h2>Action history</h2><button type="button" onClick={() => void loadHistory()} disabled={working}>Refresh history</button></header>
+    <div className="panel-body">
+      {working && !review && <p role="status">Preparing or updating the action…</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+      {!operations.length && <p>No recorded actions for this Proxmox server on this device.</p>}
+      {operations.map(operation => <article className="direct-operation" key={operation.id}>
+        <h3>{actionLabel(operation.action)} {operation.name || `machine ${operation.target.vmid}`}</h3>
+        <p className="mono">{operation.target.node} · {operation.target.vmid} · {new Date(operation.createdAt * 1000).toLocaleString()}</p>
+        {operation.creation && <p className="mono">Instance {operation.creation.instanceId} · plan {operation.creation.planHash}</p>}
+        {operation.restore && <p>Restore snapshot: <strong>{operation.restore.snapshot.name}</strong></p>}
+        {operation.snapshot && <p>Snapshot: <strong>{operation.snapshot.request.name}</strong> · {operation.snapshot.request.description || "No description"}</p>}
+        <p><strong>{operation.phase.replace(/_/g," ")}</strong> · {operation.note}</p>
+        {!terminal(operation) && operation.phase !== "review" && <button type="button" disabled={working} onClick={() => void inspect(operation)}>Read task status</button>}
+        {operation.phase === "review" && <button type="button" disabled={working} onClick={async () => {
+          try { update(await invoke<Operation>("cancel_proxmox_action", { connectionId, operationId: operation.id })); }
+          catch (reason) { setError(String(reason)); }
+        }}>Cancel unsubmitted review</button>}
+        {operation.phase === "uncertain" && !operation.upid && <TaskAttachment operation={operation} disabled={working} onAttach={attach} />}
+        {operation.phase === "uncertain" && <UnknownOutcome operation={operation} disabled={working} onAcknowledge={acknowledge} />}
+        {operation.action === "create" && ["cloned","resources_configured","disk_configured","cloud_init_configured"].includes(operation.phase) && <CreationCpuMemory operation={operation} connectionId={connectionId} onUpdate={update} />}
+        {operation.action === "create" && ["resources_configured","disk_configured","cloud_init_configured"].includes(operation.phase) && <CreationPrimaryDisk operation={operation} connectionId={connectionId} onUpdate={update} />}
+        {operation.action === "create" && ["disk_configured","cloud_init_configured"].includes(operation.phase) && <CreationCloudInit operation={operation} connectionId={connectionId} onUpdate={update} />}
+        {operation.upid && <details><summary>{operation.action === "create" ? "Clone task details" : "Task details"}</summary><p className="mono">{operation.upid}</p><p className="hint">Historical task result; refresh the machine list to see its current state.</p></details>}
+      </article>)}
+      {operations.some(terminal) && <details><summary>History settings</summary><form onSubmit={clearHistory}>
+        <label className="check"><input type="checkbox" checked={clearConfirmed} onChange={event => setClearConfirmed(event.target.checked)} disabled={working} />Clear completed, failed, cancelled and acknowledged records for this server from this device. Unfinished actions will be kept.</label>
+        <button type="submit" disabled={!clearConfirmed || working}>Clear completed history</button>
+      </form></details>}
+    </div>
+    <dialog ref={dialog} className="direct-confirm" onCancel={event => { event.preventDefault(); if (!working) void finishReview(false); }} aria-labelledby="direct-confirm-title">
+      {review && <><h2 id="direct-confirm-title">{actionLabel(review.action)} this machine?</h2>
+        <p><strong>{review.name || `Machine ${review.target.vmid}`}</strong></p><p className="mono">{review.endpoint}<br />{review.target.node} · {review.target.vmid} · {review.target.type === "lxc" ? "Container" : "VM"}</p>
+        {review.snapshot && <><p>Snapshot: <strong>{review.snapshot.request.name}</strong></p><p>{review.snapshot.request.description || "No description"}</p><p>Disk state only; no RAM. Application consistency is not guaranteed. A snapshot is not an independent backup.</p></>}
+        {review.restore && <><p>Restore snapshot: <strong>{review.restore.snapshot.name}</strong></p><p>{review.restore.snapshot.description || "No description"} · {new Date(review.restore.snapshot.createdAt * 1000).toLocaleString()}</p>
+          <p className="error">Changes made after this snapshot will be lost. This restores disk state only. The machine will remain stopped.</p>
+          <label className="check"><input id="direct-restore-consent" type="checkbox" checked={lossAccepted} onChange={event => setLossAccepted(event.target.checked)} disabled={working} />I accept losing changes since snapshot {review.restore.snapshot.name} on machine {review.target.vmid}.</label></>}
+        <p>{review.action === "restore" ? "Restore only this reviewed snapshot. After completion, independently verify guest contents before resuming work." : review.action === "snapshot" ? "Create this named snapshot using the reviewed configuration and current storage support." : review.action === "shutdown" ? "Request a graceful shutdown. Running work may be interrupted. The app will not force the machine off." : "Start this machine using its current configuration."}</p>
+        <p className="hint">Review expires after two minutes. Once submitted, disconnecting does not cancel the Proxmox task.</p>
+        <div className="direct-confirm-buttons"><button type="button" autoFocus disabled={working} onClick={() => void finishReview(false)}>Cancel</button><button type="button" className={review.action === "shutdown" || review.action === "restore" ? "danger" : "primary"} disabled={working || (review.action === "restore" && !lossAccepted)} onClick={() => void finishReview(true)}>{working ? "Submitting…" : `${actionLabel(review.action)} machine ${review.target.vmid}`}</button></div>
+      </>}
+    </dialog>
+  </section>;
+}
+
+function UnknownOutcome({ operation, disabled, onAcknowledge }: { operation: Operation; disabled: boolean; onAcknowledge: (operation: Operation) => Promise<void> }) {
+  const [checked, setChecked] = useState(false);
+  return <details><summary>Finish tracking after manual review</summary>
+    <p>The original outcome will remain unknown. A task may still exist in Proxmox. Check the machine and related tasks before ending tracking. This does not retry or undo the action.</p>
+    <label className="check"><input type="checkbox" checked={checked} onChange={event => setChecked(event.target.checked)} disabled={disabled} />I checked machine {operation.target.vmid} and its tasks in Proxmox.</label>
+    <button type="button" disabled={!checked || disabled} onClick={() => void onAcknowledge(operation)}>Finish tracking after review</button>
+  </details>;
+}
+
+function TaskAttachment({ operation, disabled, onAttach }: { operation: Operation; disabled: boolean; onAttach: (operation: Operation, upid: string) => Promise<void> }) {
+  const [upid, setUpid] = useState("");
+  return <details><summary>Resume tracking with a Proxmox task ID</summary><form onSubmit={event => { event.preventDefault(); void onAttach(operation, upid); }}>
+    <p>{operation.action === "create" ? `Find the clone task for source template ${operation.creation?.inputs?.request.templateVmid ?? "shown in the retained plan"} in Proxmox. Its UPID identifies the source template, not the new VM.` : "Find the task for this machine and action in Proxmox."} Verify its time and copy its full UPID. Attaching reads the task; it does not submit the action again.</p>
+    <label htmlFor={`task-${operation.id}`}>Matching Proxmox task ID</label><input id={`task-${operation.id}`} value={upid} onChange={event => setUpid(event.target.value)} required maxLength={512} autoCapitalize="none" autoCorrect="off" spellCheck={false} disabled={disabled} />
+    <button type="submit" disabled={disabled || !upid}>Verify and track this task</button>
+  </form></details>;
+}

@@ -1,5 +1,10 @@
 # Environment definitions, version 1
 
+The schema/parser now lives in `crates/definition` and is shared by the standalone
+native client and the historical server. The direct app has its own private local
+catalog and native validation/save commands; see [direct definitions](direct-proxmox.md#local-environment-definitions).
+The HTTP API and server-storage descriptions below remain specific to the server.
+
 Definitions are reusable desired configuration. Saving one never creates or
 changes a VM. Provider/runtime state will be stored separately when provisioning
 is implemented. Export and recreation do not restore previous disk contents.

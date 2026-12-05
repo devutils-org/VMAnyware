@@ -1,0 +1,12 @@
+[package]
+name = "vmanyware-definition"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_norway = "0.9"
+sha2 = "0.10"
+ssh-key = { version = "0.6", default-features = false, features = ["std"] }

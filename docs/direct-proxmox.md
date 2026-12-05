@@ -1,0 +1,384 @@
+# Direct Proxmox client — setup and acceptance
+
+ADR 0099 selects a standalone native client. Current entry point:
+`apps/client/src/DirectWorkspace.tsx`; native commands:
+`connect_proxmox`, `refresh_proxmox`, `disconnect_proxmox`, and explicit native
+lifecycle/recovery commands documented in ADR 0100.
+There is no embedded HTTP service or frontend request passthrough.
+
+## Inventory slice
+
+- Connect using an HTTPS Proxmox origin, API token ID and token secret.
+- Optionally trust one explicit public PEM CA, keeping hostname verification on.
+- Read `/api2/json/version`, `/api2/json/nodes` and
+  `/api2/json/cluster/resources?type=vm` through native Rust.
+- Show token-visible QEMU VMs, LXC containers, templates, nodes and current states.
+- Search by name/VMID/node, filter by node, refresh and disconnect.
+- Keep the last read explicitly stale on refresh failure; never invent inventory.
+- Bound response sizes and deadlines, refuse redirects, redact provider errors,
+  and reject stale session results. This slice makes no provider writes.
+
+## Direct lifecycle slice
+
+Machine cards offer Start and Shut down for QEMU VMs and LXC containers. Templates
+are excluded. The app reads current configuration and power, then presents the
+exact machine and action for confirmation. Shutdown is graceful, with no automatic
+force-stop fallback. The token must have appropriate read access and VM.PowerMgmt
+permission for the reviewed target; privileges remain enforced by Proxmox.
+
+The native local journal saves the intent before POST and retains the returned
+Proxmox task ID. History is scoped to the endpoint and stays on this device. It
+contains no token secret. The app polls known tasks while visible and resumes
+reads on foreground/online events. Reopening/reconnecting does not resend actions.
+An OK task requires a separate expected-power observation before success.
+
+For a lost response, use the matching task's full UPID from Proxmox to resume
+tracking. The app checks node, type, VMID, action and an approximate time window.
+If the outcome cannot be established, inspect the machine and related tasks in
+Proxmox before explicitly ending tracking. An acknowledged outcome remains
+unknown; it is not reported as success or failure, and nothing is resubmitted.
+Known tasks still running cannot be acknowledged. Clearing completed history
+requires confirmation and preserves unfinished actions. See [ADR 0100](decisions/0100-direct-lifecycle-journal.md).
+
+An empty result does not prove that the cluster has no VMs: API permissions may
+hide resources. Token ID and secret are separate fields; the ID has the form
+`reader@pve!mobile`. Do not paste `PVEAPIToken=...` as the secret.
+Remembering settings stores only address, token ID and public CA in web storage.
+The secret is cleared from the form on connect. By default it remains only in
+native connection memory. On iOS, explicit opt-in saves it after a verified
+connection in the device Keychain, with WhenUnlockedThisDeviceOnly protection
+and synchronization disabled. Saved tokens bind to the canonical HTTPS origin,
+exact token ID and public CA; changing these settings requires manual entry or
+a separately saved token. Reuse never returns the secret to the interface.
+Saved token controls require explicit consent to forget that exact entry; this
+does not revoke the Proxmox token or disconnect an existing session. Forgetting
+public settings alone does not remove Keychain entries. Other platforms have no
+persistent direct-token backend yet. See [ADR 0101](decisions/0101-ios-proxmox-token-storage.md).
+Actual signed-device Keychain persistence/locked-device acceptance remains open.
+
+## Run on an existing configured iPhone
+
+Keep the iPhone paired, Developer Mode enabled and the enrolled development team
+selected in the generated Xcode project. From the repository:
+
+```sh
+cd apps/client
+CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 npm run tauri -- ios build --debug --open
+```
+
+Keep the command alive. Select the physical iPhone in Xcode and Run. This embeds
+frontend assets; no Vite server needs to remain accessible from the phone.
+On first local-network access, allow the iOS Local Network permission. The usage
+description is in `src-tauri/Info.ios.plist`, merged by Tauri. No multicast or
+Bonjour browsing is required. No TLS exceptions are enabled.
+
+Enter the Proxmox HTTPS origin, commonly `https://pve.example.com:8006`, not the
+historical VMAnyware control-plane address. Use a configured dedicated API token
+whose user and token permissions cover the intended read scope. Provisioning ACLs
+and VM mutation permissions are not required by these read-only commands.
+Retrieve any needed public CA through a trusted channel, and use an address
+matching the server certificate. The phone must reach Proxmox by LAN or VPN.
+Never expose Proxmox publicly just to use this application.
+
+## Offline checks
+
+```sh
+npm --prefix apps/client run build
+CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked -p vmanyware-client --lib proxmox_direct::
+python3 scripts/check-command-permissions.py
+node experiments/proxmox-direct-webkit/check.mjs
+```
+
+The Rust tests use generated localhost TLS and fake tokens, including untrusted
+CA/hostname refusal, HTTP error/redirection handling, size/malformed-response
+refusal and connection invalidation. The macOS WebKit check renders actual React
+at phone/desktop widths with simulated IPC. Neither test establishes real iPhone
+networking, real Proxmox compatibility, or provider write acceptance.
+
+## Remaining milestones
+
+2026-12-05 evidence: frontend typecheck/build, 7 filtered native HTTPS/session
+tests, strict client lib/test Clippy and the WebKit check at 390px/1440px pass.
+An actual unsigned ARM64 iPhone IPA also builds; its bundle includes the expected
+local-network usage description. This is compilation/packaging evidence, not
+real iPhone direct-Proxmox connectivity or provider compatibility acceptance.
+
+Direct lifecycle adds 11 passing focused native checks with generated TLS and
+actual POST/GET task flows. React/WebKit lifecycle scenarios also pass at both
+widths, using simulated IPC/visibility; strict lib/test Clippy, permission
+consistency and the unsigned ARM64 iPhone build pass for this slice.
+
+1. Actual iPhone direct HTTPS/token/inventory acceptance on the user's Proxmox.
+2. Actual approved disposable-target lifecycle/task-recovery acceptance; source
+   implementation and offline checks are separate from real-provider evidence.
+3. iOS Keychain credential storage and native SSH terminal acceptance.
+4. Snapshot actions and restore verification on compatible disposable storage.
+5. Local definitions and resumable clone/configuration/provisioning/recreation.
+6. Network/background/app-upgrade and compatibility checks, then signed TestFlight
+   and App Store release preparation. Platform claims must match actual evidence.
+
+Real mutations require a reviewed disposable target and explicit approval. Do not
+reuse the legacy server's idempotency-key assumptions for direct Proxmox requests.
+
+## Direct guest SSH
+
+The application navigation exposes SSH sessions and SSH keys independently of
+Proxmox authentication. Enter a reachable guest address, SSH port and username;
+Proxmox inventory does not imply a guest address or SSH authorization. Existing
+host-fingerprint review, encrypted application identity, terminal and trusted-host
+management are reused without a VMAnyware service. Switching views preserves the
+Proxmox connection and mounted open terminals. Closing a terminal tab closes that
+native SSH session. Leaving an unfinished connection form cancels its challenge.
+
+On iOS the SSH identity currently requires its manual application passphrase;
+the optional Proxmox-token Keychain backend does not unlock SSH keys. Actual
+signed-iPhone terminal/keyboard, suspend/resume and network acceptance remain open.
+The offline WebKit navigation check covers access before API login, an unknown
+host's mandatory fingerprint consent, key-management access and return to API
+setup; it does not establish a real SSH connection.
+
+## Direct snapshot inventory
+
+Each non-template QEMU/LXC machine exposes Snapshots. The native connection reads
+only that node/type/VMID snapshot route using the existing verified TLS transport.
+The synthetic `current` entry is excluded; metadata is bounded/validated and sorted
+by name. Unknown RAM inclusion/timestamps and incomplete provider states remain
+explicit. A failed refresh clears snapshot data and shows the error; closing the
+panel or changing its target discards a pending response. Closed/replaced native
+connections reject late results. Listing is read-only and does not establish
+storage support, snapshot completeness or safe rollback. Restoration requires the separate destructive review described below. No real provider acceptance has occurred.
+
+## Reviewed direct snapshot creation
+
+From Snapshots, enter a unique name (2–40 characters, starting with a letter,
+letters/digits/underscores/hyphens; current/vzdump reserved) and optional description
+(maximum 4096 UTF-8 bytes), then review the server, node, machine and exact inputs.
+This creates disk state only. It does not establish application consistency or
+replace independent backups. Proxmox storage/configuration must support snapshots.
+
+Native preflight and confirmation check current configuration digest, absence of
+a machine lock/template flag, power state, snapshot feature support and unique
+name. An incomplete existing snapshot blocks creation. The reviewed power state
+must remain unchanged. Other unfinished local actions on the same machine block
+submission. Proxmox enforces its own authorization and conflicts; local checks
+cannot prevent another administrator racing the final request.
+
+The existing private journal records the exact inputs before one POST. QEMU sends
+vmstate=0; LXC omits that unsupported parameter. A known task is tracked with GETs.
+Success requires task OK plus the matching named snapshot, description, recent
+timestamp, disk-only metadata and no incomplete state. Unknown/mismatched results
+remain uncertain; a failed network response never triggers automatic creation
+again. Existing manual task attachment/acknowledgement recovery also applies.
+A completed action refreshes the open snapshot list. See ADR 0102.
+
+## Restore inspection preparation
+
+The native `inspect_proxmox_restore` command performs read-only prerequisites for
+an exact connection/node/type/VMID/snapshot. It requires a visible non-template,
+unlocked stopped machine, a complete disk-only list entry with known creation
+time, and matching saved configuration without RAM, incomplete state or a lock.
+The saved configuration and list must agree on creation time and description.
+Only public review metadata, the current configuration digest and a recursively
+canonical SHA-256 saved-configuration hash return over IPC; raw saved fields do not.
+Inspection never writes the journal or dispatches rollback and is not authorization.
+The durable restore review retains these identities. Confirmation performs fresh
+inspection and requires independent data-loss consent.
+
+## Reviewed direct restoration
+
+Choose Review restoration on a complete disk-only snapshot. The machine must be
+stopped; the app does not force it off. Review the server, node, VM/container,
+snapshot name, description and creation time, then separately accept losing all
+changes since that snapshot. Consent starts unchecked and resets after cancelling
+or opening another review. The native restore command enforces the distinct flag.
+
+Fresh inspection must match the retained machine digest and saved snapshot identity
+before a durable dispatch marker precedes one rollback POST with start=0. The
+machine remains stopped. Disconnecting or closing the app does not cancel an
+accepted provider task. Lost replies are uncertain and must not be blindly retried;
+use scoped task attachment/manual review from action history.
+
+Success reports Proxmox task completion plus observed stopped state and unchanged
+snapshot identity. It explicitly does not establish restored guest contents. Check
+the guest's expected files/state independently before resuming work; real disposable
+provider/device acceptance remains open. See [ADR 0103](decisions/0103-direct-snapshot-restore.md).
+
+## Local environment definitions
+
+Definitions is available before Proxmox login. Paste/edit a version 1 YAML
+configuration, replace the demonstration public SSH key and choose Validate YAML
+or Save definition. These commands use the same shared parser/canonical hash as
+the existing server. Validation leaves the editor unchanged and does not save.
+Saving never creates/changes a VM or installs declared packages.
+
+Saved names are immutable in this first catalog: change metadata.name to retain
+a new desired configuration. Load a saved definition to view/copy its canonical
+YAML for export; comments/formatting are normalized. The local catalog is separate
+from future instance history and credentials, limited to 64 definitions/5 MiB,
+and stored atomically under application data with private Unix permissions.
+Corruption, lock contention and invalid hashes fail closed. Unsaved drafts are
+not retained across navigation. No token, password or private key belongs in YAML.
+See [schema](definitions.md) and [ADR 0104](decisions/0104-shared-local-definitions.md).
+Direct provider preflight, template mapping and provisioning are separate work.
+
+## Node creation resources
+
+After connecting, Creation resources reads the selected online node's visible
+QEMU templates, storage and network interfaces. Only active enabled stores with
+`images` content are presented as VM disk storage, and only active Linux/OVS
+bridges or SDN virtual networks are presented. Missing active/enabled flags are
+not treated as proof of availability. Available space can be unknown; a number
+is a point-in-time observation, not a capacity reservation or allocation proof.
+
+The native command validates bounded lists/IDs/flags and rejects duplicate or
+malformed metadata. It forwards no arbitrary provider fields. Empty lists remain
+distinct from permission/network errors; failed refreshes clear previous choices.
+Changing node or closing the panel discards pending UI responses, and a closed
+native connection refuses late results. All requests are read-only.
+
+This discovery view does not authorize creation or prove template compatibility,
+Cloud-Init configuration, bridge routing, guest SSH reachability, allocation ACLs
+or clone support. Those are prerequisites for the next definition-to-template
+preflight and retained provisioning slice. No VMID is allocated or clone submitted.
+Protocol field references: upstream [storage status API](https://raw.githubusercontent.com/proxmox/pve-storage/master/src/PVE/API2/Storage/Status.pm)
+and [network API](https://raw.githubusercontent.com/proxmox/pve-manager/master/PVE/API2/Network.pm).
+
+## Read-only creation plan
+
+In Creation resources, select a saved definition and explicitly map its image to
+a template on the same node. Choose disk storage, network, primary disk slot,
+new VMID and guest username. Check creation plan reloads the immutable definition
+by name/hash and observes the current provider configuration. It does not create
+a VM, persist an operation or reserve capacity/VMID.
+
+Checks require visible stopped QEMU template/current digest, no lock/custom
+Cloud-Init override, known stored primary-disk size no larger than the requested
+disk, one separate conventional Cloud-Init drive, active image storage with known
+free space covering the primary disk, an active bridge/vnet and the exact VMID
+confirmed by cluster nextid. Unknown/unsafe inputs fail with a fixed safe error.
+A deterministic fingerprint binds the public inputs. Changing a form field clears
+the report; checking an unavailable VMID cannot retain the previous plan.
+
+The report explicitly lists what remains unverified, including guest image and
+default-user security, execution ACLs/backend support, ancillary disks/overhead,
+CPU/memory capacity and guest reachability/packages/readiness. No provisioning
+confirmation exists yet. The future retained executor must resolve its applicable
+execution gates and revalidate the plan before any mutation. See
+[ADR 0105](decisions/0105-direct-creation-plan.md).
+
+## Saved creation reviews
+
+After checking a plan, explicitly verify the selected image/Cloud-Init and that
+the chosen default guest user has a locked password and no inherited authorized
+keys. Save creation review reobserves the exact plan and retains canonical YAML,
+fingerprint and an application-generated instance identity in Action history.
+The statements start unchecked; changing plan inputs resets them.
+
+This preparatory review creates no VM. Its own panel or Action history can cancel
+it. It expires after two minutes or an app restart without replay. Unfinished
+reviews exclude the same target VMID across nodes for this Proxmox endpoint.
+Hashes/schema are checked when the private journal is loaded. Completed creation,
+clone dispatch, configuration and guest readiness are not implemented by this
+slice; generic confirmation explicitly refuses creation. See
+[ADR 0106](decisions/0106-retained-creation-review.md).
+
+## Confirmed full cloning
+
+On a saved creation review, separately approve allocation of the exact target
+VMID/node and choose Clone reviewed VM. Native confirmation reloads the retained
+plan and checks the source again, including clone support and supported topology.
+It writes a durable dispatch marker before one full-clone request with an instance/
+definition/plan ownership marker. Repeating confirmation cannot clone again.
+
+The initial execution topology is one primary disk plus one Cloud-Init drive.
+Templates with extra disks, EFI/TPM, host passthrough/shared filesystems, hooks,
+custom arguments, extra NICs or autostart require additional support and are refused.
+No automatic start or cleanup occurs. Follow the known task on screen or in Action
+history; a clone UPID identifies the source template, not the new VMID.
+
+Cloned means task OK plus the owned target independently observed stopped,
+unlocked and without autostart. Configuration and readiness are still pending;
+the retained creation remains unfinished and blocks conflicting local operations.
+Lost replies never authorize another POST. Attach the matching source task after
+manual review; unknown no-task/no-target recovery and partial allocation cleanup
+remain explicit follow-up work. See [ADR 0107](decisions/0107-direct-full-clone.md).
+
+## CPU and memory after cloning
+
+For an owned stopped clone, use Review CPU and memory in the creation panel or
+Action history. The exact retained definition supplies the CPU/memory values.
+Review one socket, cores/vCPUs, unlimited CPU scheduling and fixed memory without
+ballooning, then separately approve Apply CPU and memory. Unsubmitted reviews can
+be cancelled, expire after two minutes or are cancelled on app restart; the
+creation and VMID remain retained.
+
+The native update checks ownership, stopped state, current digest and no pending
+changes, persists its marker and sends one digest-guarded config PUT. It then
+checks every setting again by GET. Successful readback records CPU/memory applied,
+not an environment ready to use. It changes no tags, disks, network or credentials.
+
+After a lost/error reply use Read CPU/memory settings; reopening Action history
+also offers the retained resource controls. Reads never resend the PUT. Matching
+settings resolve the stage even after restart. A mismatch remains uncertain and
+requires manual review; an explicit new-attempt workflow remains open. See
+[ADR 0108](decisions/0108-direct-cpu-memory.md).
+
+## Primary disk expansion
+
+After CPU/memory verification, Review primary disk in the creation panel or Action
+history. The app shows the exact owned volume/device, current size and the absolute
+size from the saved definition. Reductions, foreign volumes and ambiguous sizes
+are refused. Approve the reviewed disk before Expand primary disk; if the desired
+size already matches, confirmation records a no-op without sending a resize.
+
+Fresh ownership/stopped/CPU/memory/no-pending/digest/volume checks precede one
+retained resize PUT. The Proxmox task type is resize and identifies the target VM.
+Only task OK plus exact volume-size readback records disk configured. Guest
+partitions/filesystems and remaining provisioning are still unverified.
+
+Unknown responses never authorize another PUT. Inspect Proxmox and attach the
+matching target resize task, checking device/volume and review time explicitly.
+Known-task reads resume after restart; unsubmitted reviews expire or can be
+cancelled. Failed/mismatching jobs need manual review and no automatic cleanup.
+See [ADR 0109](decisions/0109-direct-primary-disk.md).
+
+## Network and Cloud-Init
+
+After disk verification, choose Review network and Cloud-Init in the creation
+panel or Action history. Review the VirtIO MAC/firewall/bridge, retained image
+user and public SSH keys. Existing supported MAC/firewall settings are preserved;
+a missing NIC gets a local unicast MAC with firewall enabled. Extra NICs or
+unsupported options require separate support and are refused.
+
+Verify the displayed username is the image's default Cloud-Init user, then
+separately approve the settings. The app configures DHCP, NoCloud and normalized
+public keys, disables automatic package upgrades and clears inherited custom
+Cloud-Init, password, user and DNS overrides. The image default user and DHCP DNS
+are used. Existing image credentials/keys still require template verification.
+
+Native confirmation rechecks the owned stopped clone/digest, resources, disk,
+Cloud-Init volume and bridge before one retained config PUT. Exact GET readback
+records settings verified. Lost replies never permit another PUT: Read
+network/Cloud-Init settings performs reads only and may reconcile after restart.
+Unsubmitted reviews can be cancelled and expire after two minutes or restart.
+
+Settings verified does not mean ready. Generated seed inspection/regeneration,
+boot, packages and actual SSH/readiness remain pending; this step never starts
+the VM. See [ADR 0110](decisions/0110-direct-network-cloud-init.md).
+
+## Inspect generated Cloud-Init previews
+
+After settings are verified, choose Inspect generated Cloud-Init previews in the
+creation panel or Action history. This performs only GET requests, checking current
+ownership/stopped state, resources/disk/settings and unchanged digest around user
+and network dumps. It accepts the supported default-user Cloud-Config shape, exact
+public keys and one MAC-matched DHCP4 interface; unsupported overrides/content fail.
+The default account name still relies on the image attestation. Provider-generated
+host-default DNS entries may appear even with custom DNS settings cleared.
+
+Only fingerprints and inspection time are saved. The UI labels them as historical;
+a failed reinspection removes the previous successful result. Raw preview YAML and
+provider error bodies are not shown or retained. This does not read the attached
+ISO, regenerate Cloud-Init, start the VM or establish guest readiness. Separate seed
+regeneration and real guest checks remain required. See
+[ADR 0111](decisions/0111-direct-generated-seed-inspection.md).

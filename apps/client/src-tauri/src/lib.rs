@@ -3,6 +3,8 @@ mod android_identity;
 #[cfg(target_os = "android")]
 mod android_tls;
 mod control_plane;
+mod local_definitions;
+mod proxmox_direct;
 mod remote_connection;
 mod ssh;
 use tauri::Manager;
@@ -16,6 +18,12 @@ fn runtime_platform() -> &'static str {
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            app.manage(local_definitions::LocalDefinitions::new(
+                app.path().app_local_data_dir()?.join("definitions-v1"),
+            ));
+            app.manage(proxmox_direct::DirectProxmox::with_journal(
+                app.path().app_local_data_dir()?.join("proxmox-actions-v1"),
+            ));
             app.manage(remote_connection::RemoteConnection::default());
             #[cfg(unix)]
             app.manage(ssh::identity::IdentityStore::new(
@@ -62,6 +70,42 @@ pub fn run() {
             let _ = (window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            local_definitions::validate_local_definition,
+            local_definitions::list_local_definitions,
+            local_definitions::save_local_definition,
+            proxmox_direct::provisioning::read_proxmox_creation_resources,
+            proxmox_direct::provisioning::plan::read_proxmox_creation_plan,
+            proxmox_direct::provisioning::plan::prepare_proxmox_creation,
+            proxmox_direct::actions::confirm_proxmox_creation,
+            proxmox_direct::actions::resources::prepare_proxmox_cpu_memory,
+            proxmox_direct::actions::resources::confirm_proxmox_cpu_memory,
+            proxmox_direct::actions::resources::cancel_proxmox_cpu_memory,
+            proxmox_direct::actions::cloud_init::seed::inspect_proxmox_cloud_init_seed,
+            proxmox_direct::actions::cloud_init::prepare_proxmox_cloud_init,
+            proxmox_direct::actions::cloud_init::confirm_proxmox_cloud_init,
+            proxmox_direct::actions::cloud_init::cancel_proxmox_cloud_init,
+            proxmox_direct::actions::disk::prepare_proxmox_primary_disk,
+            proxmox_direct::actions::disk::confirm_proxmox_primary_disk,
+            proxmox_direct::actions::disk::cancel_proxmox_primary_disk,
+            proxmox_direct::actions::disk::attach_proxmox_primary_disk_task,
+            proxmox_direct::connect_proxmox,
+            proxmox_direct::refresh_proxmox,
+            proxmox_direct::snapshots::list_proxmox_snapshots,
+            proxmox_direct::snapshots::prepare_proxmox_snapshot,
+            proxmox_direct::snapshots::inspect_proxmox_restore,
+            proxmox_direct::actions::prepare_proxmox_restore,
+            proxmox_direct::actions::confirm_proxmox_restore,
+            proxmox_direct::disconnect_proxmox,
+            proxmox_direct::credentials::proxmox_token_store_support,
+            proxmox_direct::credentials::forget_proxmox_token,
+            proxmox_direct::actions::prepare_proxmox_action,
+            proxmox_direct::actions::confirm_proxmox_action,
+            proxmox_direct::actions::read_proxmox_action,
+            proxmox_direct::actions::list_proxmox_actions,
+            proxmox_direct::actions::cancel_proxmox_action,
+            proxmox_direct::actions::attach_proxmox_task,
+            proxmox_direct::actions::acknowledge_proxmox_action,
+            proxmox_direct::actions::clear_proxmox_history,
             runtime_platform,
             ssh::identity_support,
             ssh::system_identity_support,

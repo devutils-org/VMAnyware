@@ -1,10 +1,701 @@
 # VMAnyware — current state
 
+## 2026-12-06 — Requested source checkpoint and push
+
+Package the accumulated direct-client migration through generated-seed inspection
+on codex/home-proxmox-ios. Includes shared local definitions, native reviewed
+lifecycle/snapshot/creation stages, iOS token storage and icon source assets,
+focused WebKit fixtures and ADRs 0099–0111. Existing per-slice verification and
+provider/device limitations above remain authoritative; this checkpoint adds no
+application behavior or infrastructure mutation. Reviewed staged paths/format and
+production IPC permissions; build products, local lab outputs, generated Xcode
+project and credentials are excluded. Next implementation remains separately
+reviewed seed regeneration, then start and independent guest readiness.
+
+## 2026-12-05 — Generated Cloud-Init preview inspection (ADR 0111)
+
+Added explicit read-only user/network dump inspection after cloud_init_configured.
+Recheck owned stopped/unlocked target, exact resources/disk/Cloud-Init settings,
+bridge and no pending settings before/after; require unchanged config digest.
+Twenty-second whole-check deadline and 64 KiB decoded YAML limits. Strict parsing
+requires expected hostname/FQDN, users=[default], exact normalized public keys,
+nonexpiring password policy/no upgrade and one matching-MAC eth0 DHCP4 entry.
+Reject user overrides (including null/scalar/mapping), passwords, extra accounts,
+commands/unknown fields and unsupported network shapes. Permit bounded validated
+provider-generated default DNS entries. Actual default account name/image contents
+still rely on attestation; neither attached ISO nor guest is inspected.
+
+Retain only SHA-256 fingerprints of raw generated previews, config digest and
+observation time inside optional Cloud-Init seed metadata. Clear prior observation
+before every attempt; inspection UUID prevents late checks replacing newer ones.
+Failure retains no successful result/body/error detail. Outer creation remains
+nonterminal. Existing creation/history controls now expose manual inspection,
+historical wording and fingerprint details, and hide old success on failed refresh.
+Direct client uses already locked serde_norway for this working YAML use case;
+only a dependency edge changed, no package version or shared server behavior.
+
+Verification: 5 focused generated-seed native tests PASS (263 unrelated filtered),
+covering supported/default-user parser and refusal cases, generated local HTTPS,
+exact target/query scope, no provider mutation, digest change during reads, wrong
+MAC, permission failure, failed-refresh invalidation, no raw preview/secret storage,
+restart recovery and connection/stage refusal. Added independent expected network
+SHA-256 assertion; focused fingerprint/restart test PASS again (267 filtered).
+Six affected Cloud-Init parser/action tests PASS (262 filtered), covering optional
+journal metadata and prior stage validation. Strict client lib/test Clippy,
+rustfmt, frontend typecheck/build, 123-command ACL and diff review PASS. Focused
+actual React/WebKit scenario PASS at 390px/1440px with simulated IPC, including
+fingerprints/historical limits, failed-read stale-result clearing, retry and no
+mutation. Actual unsigned ARM64 iPhone build PASS; IPA bundle/network description/
+architecture inspected and digest recorded in
+.lab/direct-proxmox/unsigned-ios-seed-inspection.json. No signed device launch,
+real Proxmox access, personal credential access or actual VM mutation. No build
+or test remains live. Full standalone objective remains unfinished.
+
+Next slice: separately reviewed generated-seed regeneration, retained preflight
+fingerprints, explicit consent and durable one-shot dispatch. Preview equality
+must not resolve an ambiguous regeneration response because dumps do not read
+the attached ISO. Then start/readiness/packages/recreation, richer topology,
+explicit uncertain-attempt recovery/cleanup, iOS SSH secure unlock and all actual
+platform/provider/release gates remain in the original goal.
+
+## 2026-12-05 — Reviewed network and Cloud-Init settings (ADR 0110)
+
+Added retained review/confirm/cancel after verified primary disk. Native guards
+require an owned stopped unlocked clone, exact resources/disk, no pending settings,
+a target-owned Cloud-Init CD-ROM and active selected bridge. Support one strict
+VirtIO interface: preserve MAC/firewall or generate a local unicast MAC/firewall
+when absent; refuse additional NIC/IP configurations and unknown options. Retain
+network/source/digest/default username/normalized public keys, stage identity,
+launch/connection and expiry. Shared definition helper strips public-key comments
+without modifying canonical YAML/hash. No dependencies or versions added.
+
+Two explicit consents attest image-default username and approve settings. Fresh
+checks precede durable submitting and one CAS config PUT: net0, DHCP, NoCloud,
+ciupgrade=0, encoded public keys, clearing custom/password/user/DNS overrides.
+Exact independent GET readback records nonterminal cloud_init_configured. Unknown
+responses/restart never replay; mismatch stays uncertain; unsubmitted reviews
+cancel/expire. Shared creation/history UI exposes preview, both consents, cancel,
+manual readback and visible-only nonoverlapping GET polling. Generated seed, guest
+boot, image credentials, packages and SSH/readiness remain explicitly unverified.
+
+Verification: 40 focused native direct-action tests PASS (222 unrelated filtered)
+after stage/journal integration, including four Cloud-Init scenarios for exact form,
+two consents, concurrent one-shot submission, lost reply/readback after restart,
+mismatching settings, foreign volume/extra NIC/changed digest refusal, cancelled
+reviews and interrupted-before-PUT no replay. After strict volume-character guard,
+5 Cloud-Init filters PASS (258 filtered), including network parser/encoding cases.
+Shared key normalization test PASS. Strict client/shared lib/tests Clippy, rustfmt,
+frontend typecheck/build, 122-command ACL and diff review PASS. Focused actual
+React/WebKit scenario PASS at 390px/1440px with simulated IPC, including two-consent
+refusal, cancel/reset, one write, lost-reply GET recovery and guest-proof limit.
+Actual unsigned ARM64 iPhone build PASS; inspected IPA architecture/bundle/network
+description and recorded digest in .lab/direct-proxmox/unsigned-ios-cloud-init.json.
+No signed launch, live Proxmox test, personal credential access or actual VM
+mutation. Full standalone goal remains active.
+
+Next slice: read-only generated Cloud-Init seed inspection, exact intended
+user/network/public-key checks and retained fingerprints; then separately reviewed
+seed regeneration before any start. Start/readiness/packages/recreation, richer
+topology, explicit uncertain-attempt recovery/cleanup, iOS SSH secure unlock and
+platform/provider/release gates remain in the original goal.
+
+## 2026-12-05 — Reviewed primary-disk expansion (ADR 0109)
+
+Added retained primary-disk review/confirm/cancel and explicit task attachment.
+Require CPU/memory still exact on an owned unlocked stopped target with no pending
+settings; bind selected device to a conventional target-VM volume on chosen storage.
+Strict integer/unique-option parser rejects ambiguous/foreign/CD-ROM/host paths and
+shrinking. Recheck digest/volume/source size and reported expansion capacity before
+durable single absolute resize PUT. Equal current/desired size is a confirmed no-op.
+Resize UPID binds target VMID/node/action and explicit attachment also binds time.
+Task OK plus exact volume-size readback records nonterminal disk_configured; guest
+partition/filesystem and remaining provisioning are explicitly unverified. Lost/
+wrong replies never replay, expired reviews cancel, interrupted markers remain
+uncertain, and late responses cannot regress applied/failed stages. Known response
+can recover its UPID even if an earlier read marked submitting uncertain. Form and
+history share controls, visibility-gated GET polling and scoped manual attachment.
+
+Verification: 35 focused direct-action tests PASS (222 unrelated filtered), including
+four disk scenarios for exact absolute PUT/CAS digest, concurrent one-shot submission,
+restart, lost/wrong task attachment, no-op, foreign volume/shrink/changed-size refusal
+and task-OK/size mismatch. Strict parser test PASS (257 filtered). Contract review
+caught an initial incorrect task-kind assumption: existing server task matcher and
+resize fixtures use resize, not qmresize. Corrected transport/UI/fixtures, then all
+four disk filters PASS again (254 filtered); focused WebKit scenarios re-PASS at
+390px/1440px with simulated IPC, covering consent/reset/cancel, one resize, explicit
+task matching, hidden/visible polling and guest-proof limit. Final strict client
+lib/test Clippy, rustfmt, frontend typecheck/build, 119-command ACL and diff review
+PASS. Actual unsigned ARM64 iPhone build PASS after protocol correction; checked
+IPA architecture/bundle/network description, digest in
+.lab/direct-proxmox/unsigned-ios-primary-disk.json. No signed runtime, live provider,
+personal credential or real disk/VM mutation. No build/test remains live.
+
+Next slice: reviewed network/Cloud-Init configuration of the owned stopped target,
+with retained public SSH keys/user/DHCP inputs, one-shot mutation and independent
+readback. Package installation, start/readiness/recreation, richer topology, explicit
+uncertain-attempt recovery/cleanup, iOS SSH secure unlock and platform/provider/
+release gates remain in the full active standalone goal.
+
+## 2026-12-05 — Reviewed CPU/memory configuration (ADR 0108)
+
+Added a retained resource substage to the existing creation journal: exact canonical
+CPU/memory, owned target digest, UUID, launch/connection and review expiry. Native
+review/confirmation require owned unlocked stopped clone and no pending settings.
+Explicit consent persists submitting before one fixed CAS PUT (sockets/cores/vcpus,
+cpulimit/memory/balloon only; no tags). Repeated/concurrent confirmation cannot
+resend. GET readback checks every exact numeric/decimal-string value and ownership/
+stopped/no-pending state before nonterminal resources_configured; remaining
+provisioning is not complete. Lost replies and mismatches remain uncertain; restart
+cancels reviews and retains interrupted submissions without replay. Shared UI
+controls in creation panel and Action history support review/cancel/consent/readback
+and visible-only nonoverlapping GET polling. Clone markers/definition are retained.
+
+Verification: 30 focused native direct-action tests PASS (222 unrelated filtered),
+including four resource scenarios for exact PUT/form, concurrent one-shot submission,
+restart/lost reply, unapplied readback, pending settings and changed digest. Added
+focused review-expiry/interrupted-before-PUT recovery test PASS (252 filtered),
+proving no replay even when no resource PUT occurred. Strict client lib/test Clippy,
+rustfmt, frontend typecheck/build, 115-command ACL and diff review PASS. Focused real
+React/WebKit resource scenarios PASS at 390px/1440px with simulated IPC: exact
+values, partial consent refusal, cancel/new-review reset, one update, lost-reply GET
+reconciliation and explicit remaining-provisioning status. No unrelated UI suite
+repeated. Actual unsigned ARM64 iPhone build PASS; IPA architecture/bundle/network
+description verified, digest in .lab/direct-proxmox/unsigned-ios-cpu-memory.json.
+No signed launch, live provider, personal credential or actual VM mutation.
+No build/test is live. Full standalone goal remains active.
+
+Next slice: reviewed primary-disk expansion for the owned stopped clone, no shrink,
+retained one-shot mutation and independent volume/size readback. Then network/
+Cloud-Init/packages/start/readiness/recreation. A mismatching uncertain CPU/memory
+stage currently allows safe reads/manual review only; explicit new-attempt recovery,
+unknown clone no-target recovery and partial allocation cleanup remain open, along
+with richer topology, iOS SSH secure unlock and platform/provider/release gates.
+
+## 2026-12-05 — Confirmed direct full clone (ADR 0107)
+
+Added explicit retained creation confirmation, durable creation-confirmed/dispatch
+marker and one fixed same-node source-template clone POST (full=1, exact newid,
+name/storage and instance/definition/plan description marker). Repeated/concurrent
+confirmation and lost replies never replay. Reobserve exact plan/digest, clone
+feature and supported source topology; reject extra disks/EFI/TPM, host devices/
+filesystems, hooks/custom arguments, extra NICs and autostart for this execution
+slice. Clone UPIDs bind to the source template VMID. Task OK requires exact owned,
+unlocked non-template stopped target with no autostart; record cloned, never ready.
+Cloned is nonterminal for provisioning, retains conflict exclusion and cannot be
+regressed by slower reads. Restart and matching source-task attachment recover
+GET-only tracking. Generic action confirmation still cannot dispatch creation.
+UI adds a separate reviewed allocation confirmation, retained status/manual reads,
+simulated visible-only automatic polling and explicit pending-configuration text.
+Final clone consent resets on new saved reviews/cancellation. Source-task recovery
+instructions distinguish template VMID from destination VMID.
+
+Verification: 26 focused native direct-action tests PASS (222 unrelated filtered),
+including four clone scenarios for exact form/marker/source-UPID, concurrent single
+submission, restart, lost/wrong-task reply attachment, changed plan/unsafe topology
+and wrong-owner/running/locked target refusal. After adding autostart gates, the
+focused topology and ownership filters PASS again (247 filtered each), including
+source and observed-target autostart refusal. Corrected private-interface visibility
+and an initially unreferenced test variant; final strict client lib/test Clippy PASS.
+Frontend typecheck/build, rustfmt, 112-command ACL and diff review PASS. Focused real
+React/WebKit clone and existing plan/review scenarios PASS at 390px/1440px with
+simulated IPC: final consent, one submit, hidden/visible poll behavior, cloned-not-
+ready and cancellation/attestation reset. No unrelated UI suite repeated. Actual
+unsigned ARM64 iPhone build PASS; IPA architecture/bundle/network description
+verified, digest in .lab/direct-proxmox/unsigned-ios-clone.json. No signed runtime,
+live provider, personal credential or real VM mutation. No build/test remains live.
+
+Next slice: reviewed CPU/memory configuration of the owned stopped clone with
+retained one-shot mutation and independent readback. Disk/network/Cloud-Init,
+packages/start/readiness/recreation remain. Unknown clone with no discoverable
+task/target and partial allocation cleanup still need explicit recovery; no HTTP
+error is treated as proof of absence. Richer template topology, iOS SSH secure
+unlock and platform/real-provider/release acceptance remain in the full active goal.
+
+## 2026-12-05 — Retained creation reviews (ADR 0106)
+
+Added explicit saved creation reviews to the existing private action journal.
+Retain canonical definition YAML, exact plan inputs/hash, native random instance
+UUID and explicit image/default-user security statements. Preparation reobserves
+and compares the plan before saving. Journal validation rechecks canonical/hash
+bindings and permits creation only as unsubmitted review/cancelled, with no UPID.
+Generic confirmation/private dispatch refuse creation in this preparatory slice.
+Unfinished creation excludes the same endpoint/cluster VMID across nodes and
+conflicts with machine actions. Existing launch/expiry cancellation applies.
+The form requires all three unchecked image/Cloud-Init/password/inherited-key
+statements, shows retained target/identity and supports cancellation. History
+labels creation distinctly. No actual default-user proof or clone is claimed.
+
+Verification: six focused plan/review native tests PASS (238 unrelated tests
+filtered): prior plan checks plus exact retained identity/canonical definition,
+no generic dispatch, stale-plan/attestation refusal, cluster-wide VMID conflict and
+restart cancellation/new identity. Existing 22 direct-action tests PASS after the
+journal/enum/conflict changes (219 filtered). Strict client lib/test Clippy,
+rustfmt, frontend typecheck/build, 111-command ACL and diff review PASS. Focused
+React/WebKit creation-plan scenarios PASS at 390px/1440px with simulated IPC:
+partial attestation disabled, explicit complete save, identity/history label,
+cancel without dispatch and previous plan/VMID checks. No unrelated UI suite
+repeated. Actual unsigned ARM64 iPhone build PASS; IPA architecture/bundle/network
+description verified, digest in .lab/direct-proxmox/unsigned-ios-creation-review.json.
+No signed launch, live provider, personal credential or real VM mutation.
+No build/test is live. Full standalone goal remains active.
+
+Next slice: resolve template topology gates and add an explicit retained full-clone
+confirmation/dispatch marker, source-VMID UPID binding, owned stopped-target checks
+and restart-safe single submission. Clone completion must not imply configured/
+ready. Then resource/disk/network/Cloud-Init/package/readiness/recreation stages,
+iOS SSH secure unlock and platform/real-provider/release acceptance remain.
+
+## 2026-12-05 — Definition-bound direct creation planning (ADR 0105)
+
+Added a read-only native creation plan and form within Creation resources. Load
+an immutable saved definition by exact name/hash, then explicitly choose same-node
+QEMU template, target VMID, storage, network, primary disk and guest user. Fresh
+provider reads check visible stopped template, digest/template flag, no lock/custom
+Cloud-Init override, known stored primary-disk size/no shrink, one distinct
+conventional Cloud-Init drive, active image storage with known primary-disk space,
+active network and exact cluster-nextid VMID confirmation. Return public inputs
+and deterministic SHA-256, never raw template config. Input changes clear reports;
+failed checks cannot retain success. No journal/VMID reservation/clone occurred.
+
+Verification: three focused native plan tests PASS (238 unrelated tests filtered),
+cover exact GET-only mapping/number-or-string VMID/deterministic hash, changed
+local definition/invalid target before reads, unsafe template/Cloud-Init/disk,
+insufficient capacity and occupied VMID. Focused canonical local-store test PASS
+with new exact name/hash lookup and unsafe-name refusal (240 filtered). Strict
+client lib/test Clippy, rustfmt, frontend typecheck/build, 110-command production
+ACL and diff review PASS. Focused actual React/WebKit creation-plan checks PASS
+at 390px/1440px with simulated IPC: explicit choices/hash handoff, observed resource
+summary, unverified gates, stale-input clearing and VMID refusal. No unrelated UI
+suite repeated. Actual unsigned ARM64 iPhone build PASS; IPA architecture/bundle/
+network description verified, digest in .lab/direct-proxmox/unsigned-ios-plan.json.
+No signed launch, actual provider read, personal credential or real VM operation.
+No build/test is live. Full standalone goal remains active.
+
+Next slice: retain an explicit creation intent/definition/plan and instance identity,
+resolve template topology and default-user attestation/execution gates, then one
+confirmed full-clone dispatch and restart-safe tracking. CPU/memory/ancillary disk
+capacity, actual guest image/Cloud-Init software, allocation/write ACLs/backend
+support and networking/SSH/package readiness are explicitly unverified by this
+observational report. Configuration/readiness/recreation and iOS SSH secure unlock,
+platform/real-provider/release acceptance remain in scope.
+
+## 2026-12-05 — Direct node creation resource discovery
+
+Added read_proxmox_creation_resources and a connected Creation resources panel.
+Read current inventory, require the selected visible online node, list only its
+QEMU templates, active enabled images-capable stores and active Linux/OVS bridges
+or SDN virtual networks. Bounded metadata/ID/flag/duplicate checks fail closed;
+missing availability flags do not imply support. Forward only explicit public
+fields; available space is an observation, not an allocation guarantee. Node changes,
+failed reads, close/disconnect and stale native connection results are isolated.
+No clone, VMID reservation, provider change or real infrastructure access occurred.
+
+Verification: four resource native tests PASS (234 unrelated tests filtered),
+cover scoped exact GET paths/filtering, malformed/duplicate metadata, permission/
+missing-node/stale-connection refusal and late response after closure. Seven
+existing direct-transport tests PASS after extending the shared TLS fixture for
+per-route generated responses. Strict client lib/test Clippy, rustfmt, frontend
+build/typecheck, 109-command ACL and diff review PASS. Six existing 390px WebKit
+scenarios passed before the new resource test exposed a real React sibling-key
+collision with action history. Fixed by assigning a unique resources key. Focused
+creation-resources WebKit checks then PASS at 390px/1440px, including permission
+refusal and close-before-late-reply. Added a validated VMANYWARE_UI_SCENARIO filter
+for targeted checks; no full 14-case pass is claimed. Temporary diagnostic probes
+were removed. Actual unsigned ARM64 iPhone build passes after the key correction;
+IPA architecture/bundle/network description verified, digest in
+.lab/direct-proxmox/unsigned-ios-resources.json. No signed runtime or live provider
+acceptance. Disk still has about 31 GiB free; build jobs remain bounded to two.
+No build/test is live. Full standalone goal remains active.
+
+Next slice: connect a selected local definition to explicit template/storage/
+network choices and read-only compatibility/capacity/VMID preflight, then retain
+resumable clone/configuration/readiness/recreation operations. No template
+compatibility, allocation permission, Cloud-Init, routing or guest readiness proof
+is inferred from this discovery view. iOS SSH secure unlock and platform/release/
+real infrastructure gates remain.
+
+## 2026-12-05 — Shared model and standalone local definitions (ADR 0104)
+
+Extracted the existing versioned YAML model verbatim into crates/definition;
+confirmed byte equality against the previous server source. Server reexports its
+existing module API; native client uses the same parser/canonical SHA-256. No
+package version changes; Cargo.lock adds only local crate/dependency edges. Added
+private local schema-1 catalog with bounded validated canonical records, immutable
+names, OS sidecar lock, atomic/fsynced writes, hash/schema/corruption refusal and
+Unix private permissions. Parser/storage IPC runs on blocking workers. Three local
+commands validate/list/save with no provider or arbitrary path. Definitions UI is
+available before Proxmox login; supports validation, explicit save, duplicate/error
+feedback and canonical YAML load for copying/export. Drafts are not web-persisted.
+Late initial catalog reads cannot overwrite a newer save. No VM is created by save.
+
+Verification: four native local-catalog tests PASS (230 unrelated tests filtered),
+cover restart/hash fidelity, invalid/duplicate preservation, corrupt schema/hash
+and lock/private permissions. Nine existing server definition integration tests
+PASS against the extracted model. Strict client/shared lib/test Clippy, scoped
+rustfmt, frontend typecheck/build, 108-command ACL and diff checks PASS. Twelve real
+React/WebKit simulated-IPC scenarios PASS at 390px/1440px, including local validate
+without save, save/duplicate, safe invalid input error, canonical reload and catalog
+reopen before provider login. Native CI filters now include shared crate/example
+inputs; existing diff selector covers both (verified). Shared fmt/Clippy included in
+server checks/Makefile; four workflow YAML files parse. Hosted CI not executed.
+Unsigned ARM64 iPhone build PASS; IPA architecture/bundle/network description
+verified, digest in .lab/direct-proxmox/unsigned-ios-definitions.json. No signed
+runtime, personal credentials or live provider/VM operation. No test/build remains
+live. Prior source/build milestones remain distinct from real-device acceptance.
+
+Next slice: direct provisioning preflight using a selected saved definition and
+provider-visible template/storage/network metadata, followed by retained resumable
+clone/configure/readiness/recreation. Full goal remains active; iOS SSH secure
+unlock, other platform/compatibility and actual device/provider/release gates stay
+open. Catalog currently permits 64 immutable-name definitions; no delete/update
+workflow is claimed. Load exposes canonical YAML for manual copying, not a file
+picker/automatic external export.
+
+## 2026-12-05 — Reviewed direct restoration execution (ADR 0103)
+
+Implemented QEMU/LXC disk snapshot rollback in the existing action journal.
+Retain exact native inspection and independently accepted data-loss flag; ordinary
+confirmation cannot dispatch restore. Reinspect stopped/unlocked/non-template
+machine, digest and full selected snapshot identity before durable consent/dispatch
+marker and one fixed rollback POST (start=0). Conflicting unfinished machine actions,
+expiry and launch/connection guards remain. Restart/task attachment/unknown-outcome
+acknowledgement never replay POST. Task OK requires observed stopped state and
+unchanged snapshot identity; the result explicitly leaves guest contents unverified.
+UI shows exact server/machine/snapshot/date, a data-loss warning and unchecked
+independent consent; cancellation/new review reset consent. Incomplete/RAM/unknown
+QEMU RAM metadata cannot be selected. No actual provider mutation occurred.
+
+Verification: 22 focused action tests PASS (208 unrelated tests filtered), including
+four new restore execution cases covering QEMU/LXC exact path/body, distinct consent,
+single submission, restart, changed review, lost-response attachment and post-task
+identity mismatch. After journal validation tightening, seven restore-focused tests
+PASS again (223 filtered). Strict client lib/test Clippy, rustfmt, frontend build/
+typecheck, 105-command production ACL and diff review PASS. Ten actual React/WebKit
+simulated-IPC scenarios PASS at 390px/1440px, including restored-review targeting,
+consent reset/cancel, one submit and explicit guest-proof limit. Unsigned ARM64
+physical-iPhone build PASS; resulting IPA architecture/bundle/network description
+verified, digest in .lab/direct-proxmox/unsigned-ios-restore.json. No signed app
+launch, real rollback/guest-state, personal credential or production operation.
+No build/test command remains live. Full standalone goal remains active.
+
+Next slice: local environment definitions and direct provisioning preflight using
+real provider-visible templates/storage/network metadata; then retained resumable
+clone/configure/readiness/recreation. iOS SSH secure unlock, actual device/provider
+and compatibility/release gates remain open.
+
+## 2026-12-05 — Read-only direct restore inspection
+
+Added inspect_proxmox_restore as a local-only IPC prerequisite for the next
+restore executor slice. Exact connection/node/type/VMID/name binding, visible
+non-template identity, live digest/unlocked stopped machine, complete disk-only
+snapshot with known time and matching saved configuration are required. Saved
+RAM/incomplete/lock fields and mismatched description/time fail closed. Return
+only public metadata/digests; recursively canonical SHA-256 binds saved config,
+including private fields without exporting them. Inspection does not persist an
+operation, grant consent or submit rollback. No UI rollback button was added.
+
+Verification: 18 action tests PASS (208 unrelated tests filtered), including three
+new restore-inspection cases across QEMU/LXC, no POST/journal write, running/missing/
+invalid/stale connection refusal, saved RAM/incomplete/metadata mismatch and no
+raw config/secret export. Shared generated-TLS fixture updates are covered by
+the existing lifecycle/snapshot creation tests in that filter. Strict client
+lib/test Clippy, rustfmt, 103-command production ACL and diff review PASS.
+Frontend unchanged; no repeated UI suite or iOS build for this native-only slice.
+The last unsigned iPhone artifact predates restore inspection. No actual provider,
+credential, signing or VM operation occurred. Full goal remains active.
+
+Next slice: retain these identities in the existing journal for explicit restore
+review/independent data-loss consent, revalidate before a single rollback POST,
+and track completion without claiming real guest-state proof. Then local
+provisioning/recreation and platform/release acceptance remain.
+
+## 2026-12-05 — Reviewed direct disk snapshot creation (ADR 0102)
+
+Extended the existing single-submission action journal for explicit QEMU/LXC disk
+snapshot review. Exact name/description and reviewed power are retained; existing
+lifecycle records still deserialize without snapshot payload. Before confirmation,
+revalidate digest, lock/template, power, feature support, unique name and absence
+of incomplete snapshots. POST uses exact encoded inputs (QEMU vmstate=0, omitted
+for LXC). Task OK requires independent matching complete disk snapshot metadata
+and recent timestamp; mismatch remains uncertain. Lost replies never replay;
+existing scoped task attachment/acknowledgement apply. UI reviews/cancels/confirms
+and refreshes the open list after completion. No real infrastructure operation.
+
+Verification: 15 focused action tests PASS (207 unrelated tests filtered), covering
+four new snapshot scenarios across QEMU/LXC, restart, exact form, missing/RAM/
+incomplete/wrong-description observations, preflight refusal, changed review and
+lost-response recovery. Five snapshot metadata/request tests PASS (218 filtered).
+Strict client lib/test Clippy, rustfmt, frontend typecheck/build, 102-command ACL
+consistency and diff checks PASS. Eight actual React/WebKit simulated-IPC scenarios
+PASS at 390px/1440px, including snapshot exact review, cancellation, one submission,
+poll completion and refreshed list. Fixed the test selector that read the first
+snapshot-list article rather than the action-history result. Actual unsigned
+ARM64 iPhone build PASS; IPA architecture/bundle/network description verified,
+digest in .lab/direct-proxmox/unsigned-ios-snapshot-create.json. No signed runtime,
+real provider snapshot, guest consistency or independent backup claim. No live
+build/test process remains. No personal credentials were inspected or changed.
+
+Next slice: reviewed direct snapshot restore with explicit data-loss consent,
+stopped-machine checks, retained snapshot identity and no automatic replay;
+then local definitions/provisioning/recreation and remaining platform/release gates.
+Full standalone goal remains active.
+
+## 2026-12-05 — Direct QEMU/LXC snapshot inventory
+
+Added exact node/type/VMID read-only snapshot listing through verified native
+HTTPS, with bounded metadata, duplicate/name/flag validation, sorted names,
+synthetic-current exclusion and explicit incomplete/unknown metadata. Reused the
+existing provider parser conventions without a new dependency. Native generation
+checks discard late responses after connection replacement. Per-machine UI clears
+failed reads, supports refresh/close and discards results on unmount/target change.
+Disconnect clears the selected snapshot target. No creation/rollback exposed yet.
+
+Verification: four focused native snapshot tests PASS (214 unrelated tests
+filtered): QEMU/LXC GET route binding, stale connection, malformed metadata,
+empty-vs-permission refusal. Strict client lib/test Clippy, rustfmt, frontend
+build/typecheck, 101-command ACL consistency and diff review PASS. Existing real
+React/WebKit scenarios now also check snapshot listing, incomplete warning,
+refresh permission failure and close at 390px/1440px; all PASS. The test fixture
+was corrected to tolerate React StrictMode's double read effect rather than
+making its second invocation imply a refresh. Unsigned ARM64 iPhone build PASS;
+IPA architecture/bundle/network description verified, metadata/digest recorded in
+.lab/direct-proxmox/unsigned-ios-snapshots.json. No real Proxmox, Keychain, signing
+or VM operation. All slice commands ended.
+
+Next slice: reviewed direct snapshot creation with durable single submission,
+task tracking and independent snapshot verification, followed by restore and
+local definitions/provisioning/recreation. Full goal and device gates remain open.
+
+## 2026-12-05 — Restore direct-app SSH navigation
+
+Added a direct application shell exposing Machines, SSH sessions and SSH keys
+before or after Proxmox login. Reused existing Console/Keychain/Sessions without
+server endpoints or native changes. Keep inventory and open terminals mounted
+across navigation; unmount unfinished connection forms to release host/auth
+challenges. Explicit terminal tab closure retains existing native close behavior.
+Full-window terminal retains its exit control. No guessed guest IPs or automatic
+SSH trust/identity/credential operations were introduced.
+
+Frontend typecheck/production build PASS. Real React/WebKit checks at 390px/1440px
+exercise standalone SSH form access, unknown-host fingerprint consent gating,
+key-management access and return to API setup, plus existing inventory/lifecycle/
+credential scenarios. No real SSH connection, iOS keyboard/suspend acceptance or
+secure SSH-passphrase storage is proven by these simulated-IPC checks. Native
+code is unchanged, so previously passing Rust suites were not rerun. Diff review
+passes. Next slice: direct snapshot inventory and reviewed snapshot creation,
+then restore recovery and local provisioning; iOS SSH secure unlock remains open.
+
+## 2026-12-05 — Optional iOS direct-token Keychain storage (ADR 0101)
+
+Implemented explicit token save only after verified HTTPS/inventory, native-only
+saved-token reuse and consented exact-scope forget. Origin/token-ID/public-CA
+binding, nonsynchronizing WhenUnlockedThisDeviceOnly items, exact in-place update
+and readback checks fail closed. Web storage contains only public settings and a
+saved-token hint. Other platforms retain manual memory-only tokens. No personal
+Keychain, real provider, signing or VM operation was performed.
+
+Verification: 24 direct native tests PASS (190 unrelated tests filtered), including
+six credential tests using generated TLS and an isolated fake store. Strict client
+lib/test Clippy, frontend build/typecheck, 100-command ACL consistency, rustfmt and
+diff checks PASS. Real React/WebKit inventory/actions/credentials scenarios PASS
+at 390px/1440px with simulated IPC. Actual unsigned ARM64 iPhone build PASS after
+correcting Security constant bindings; IPA architecture/bundle/network description
+verified, digest in .lab/direct-proxmox/unsigned-ios-credentials.json. No runtime
+Keychain persistence/locked-device or real Proxmox claim. All slice commands ended.
+
+Next slice: restore existing SSH/keychain/session surfaces in the direct app,
+then migrate snapshots and local definitions/provisioning/recreation. Full goal
+remains active; signed-device and real disposable-Proxmox acceptance stay open.
+
+## 2026-12-05 — Direct lifecycle implementation (ADR 0100)
+
+Current goal: implement everything possible offline for the standalone app.
+Added direct QEMU/LXC start and graceful shutdown with native review, live digest/
+power revalidation, private atomic bounded journal, OS sidecar locking and a
+durable dispatch marker before one POST. Repeated confirmation never dispatches
+again. Accepted tasks retain a validated UPID; GET polling and independent power
+observation establish completion. Restart expires unsubmitted reviews and retains
+uncertain submissions without replay. Scoped manual task attachment and explicit
+unknown-outcome acknowledgement provide recovery, with no false success claim.
+No live Proxmox, VM, credential store, signing or production mutation occurred.
+
+Verification so far: 11 focused direct-action native tests PASS (197 unrelated
+tests filtered); prior 7 direct inventory tests remain verified. Strict client
+lib/test Clippy, rustfmt, frontend typecheck/build and 98-command production ACL
+consistency PASS. WebKit 390px/1440px inventory and lifecycle scenarios PASS,
+including review/cancel, one confirmation, deterministic simulated foreground/
+background polling, history clearing and explicit uncertain-result acknowledgement.
+The test host uses a test-only inactive scheduling preference and simulated
+document visibility because the automation session keeps its windows hidden.
+No real iOS lifecycle acceptance is inferred. Actual unsigned ARM64 iPhone build
+PASSES; checked the resulting IPA's architecture/bundle/network description and
+recorded its digest in .lab/direct-proxmox/unsigned-ios-lifecycle.json. Xcode emitted
+a developer-account credential warning while building, but signing was disabled
+and no credential was read or changed by the agent. Signed installation remains
+a separate user/device gate. No test/build session remains running.
+
+Next slice after verification: iOS secure token storage and restoring the existing
+SSH/keychain/session surfaces in the direct app. Snapshots, local definitions and
+provisioning/recreation, compatibility/release gates remain in the full goal.
+
+## 2026-12-05 — Resumed in the existing Mac workspace
+
+User explicitly resumed the full standalone-client goal and decided against the
+SSD move. Workspace remains /Users/moha/dev/devutils/VMAnyware. Restored locked
+frontend dependencies with npm ci. Frontend typecheck/Vite build passes; actual
+React/WebKit checks now PASS at 390px and 1440px (token rejection, inventory,
+search, failed-refresh stale warning, late-refresh/disconnect race, secret-free
+web storage and no horizontal overflow). Production permission consistency passes
+for 90 commands; iOS local-network plist syntax and diff checks pass.
+All 7 filtered proxmox_direct native tests PASS (190 unrelated tests filtered out);
+strict client lib/test Clippy, rustfmt and diff checks PASS. Jobs=2, debug=0,
+incremental=0; initial native dependency rebuild completed in 2m10s. Actual unsigned
+aarch64 iPhone build now PASSES. The generated IPA contains the ARM64 Mach-O,
+dev.vmanyware.client bundle and the expected local-network usage description;
+digest/metadata in ignored .lab/direct-proxmox/unsigned-ios-readonly.json.
+Current entry point is now direct Proxmox read-only inventory, not the old service
+UI. The server and server-backed action modules remain untouched for later migration.
+No real infrastructure access, credential operation or VM mutation occurred.
+First source/build slice is verified; real device/provider acceptance remains open.
+Next slice: explicit direct start/graceful shutdown, durable task identity and
+no-blind-retry reconciliation after disconnect. Keep Keychain/SSH, snapshots,
+definitions/provisioning and release work in the full goal, not marked complete.
+
+## 2026-12-05 — Paused for storage cleanup and SSD move
+
+User explicitly stopped all work because the Mac was full. Implementation goal
+is paused. The direct read-only Proxmox slice is written but NOT fully verified:
+native module/IPC/React inventory entry point, generated-localhost TLS tests,
+WebKit UI check, iOS local-network usage description and setup docs are present.
+Frontend typecheck/Vite build passed; 90-command permission consistency and plist
+syntax passed. Rust test compilation was interrupted twice (exit 130), first due
+to disk pressure and then at the user's stop request. No native test verdict or
+iOS build/launch of this new slice exists. WebKit check timed out under load;
+its timeout was increased but the check has not passed. Do not mark the slice done.
+
+On user's separate cleanup request, removed regenerable target/node_modules and
+tool caches across /Users/moha/dev, preserving tracked files and source changes.
+Then removed selected user-level development/browser caches and regenerable iPhone
+debug symbols. Preserved applications, SDKs/toolchains, signing profiles, archives,
+configuration, personal data and VM/container disks. Disk reports about 34 GiB
+available after cleanup. npm/Cargo dependency caches are intentionally absent.
+Deletion reports are in /private/tmp/vmanyware-{dev,machine}-clean-report.json.
+No build/test is running. On explicit resume after the move: inspect the new path,
+run npm ci, then sequential bounded checks (CARGO_BUILD_JOBS=2, debug=0,
+incremental=0); fix actual failures before claiming the first direct slice complete.
+The full standalone-client goal and actual Proxmox/device acceptance remain open.
+
 Updated: 2026-10-25. Historical evidence and decisions are in Git and docs.
 
 Naming note: historical lab resource identifiers below are normalized to the
 current VMAnyware name. External resources were not renamed; use VMIDs and
 ignored local lab records to verify actual identifiers before operations.
+
+## 2026-10-29 — Local iPhone development preparation
+
+Architecture decision ACCEPTED (ADR 0099): user chooses direct Proxmox access from
+the app first, reconsidering a separate API only for a demonstrated important
+blocker. Current app still requires the VMAnyware API; no migration is implemented
+by this documentation slice. Next slice: reuse/extract the smallest existing native
+Proxmox HTTPS transport for direct token/version/nodes/VM inventory and validate
+on the real iPhone, without any VM mutation. Then lifecycle/task recovery on an
+explicitly approved disposable target, iOS secure storage/SSH, snapshots and local
+resumable provisioning. No blind write retries: Proxmox does not inherit our
+server's idempotency-key contract. The previous service-first plan below is
+historical and superseded by this decision. No dual-mode product work authorized.
+
+2026-12-05 product-resume review: user requests the remaining path to a finished
+iPhone app and repeatable deployment on compatible Proxmox installations. No new
+implementation or infrastructure operation requested in this review. Read roadmap
+and latest real-home evidence; older roadmap-status/feasibility tables lag the
+completed macOS real create/SSH/snapshot/restore/delete/recreate journey. Current
+iPhone evidence is installation/launch only. iOS system_identity_support remains
+false (Linux/Android/macOS only), so secure OS-backed identity unlock needs an iOS
+slice and device validation. Proposed order: read-only iPhone HTTPS connection to
+the existing reviewed control plane, iPhone identity/SSH and lifecycle validation,
+approved disposable full journey, repeatable clean Linux/Proxmox installation and
+compatibility/preflight, operational hardening/recovery, then TestFlight/App Store.
+First concrete next task: inspect availability/routing/TLS of the previously
+deployed VM 110 control plane without reading credentials or changing resources;
+its historical endpoint is not assumed live. A public URL is not required for LAN
+or VPN use. Preserve existing mutation approval boundaries.
+
+2026-12-05 iPhone icon slice: generated 18 iPhone/iPad/App Store PNGs under
+apps/client/src-tauri/icons/ios from the existing icons/source.svg DevUtils mark,
+using the installed Tauri icon generator with #050507 background. Removed the
+alpha channel with native CoreGraphics/ImageIO, then copied these images into
+the existing ignored Xcode AppIcon.appiconset without changing signing or project
+settings. All 18 dimensions match the catalog; PNG headers confirm RGB/no alpha,
+including the 1024px App Store image; local catalog and source files match.
+Visual preview matches the existing app mark. No application rebuild for this
+asset-only slice. Next: Xcode Run to verify the updated home-screen icon.
+
+Keyboard follow-up resolved by user: Device Hub control was treating the Mac
+keyboard as input; no app keyboard bug or code change established. The earlier
+keyboard investigation below is historical, not an open blocker.
+
+2026-12-05 user acceptance: user reports the app installed and launched on their
+physical iPhone after Xcode Run. This proves user-observed signed installation
+and initial launch, not server connectivity or mobile terminal acceptance.
+First reported runtime issue: tapping a connection input does not show the
+software keyboard. The endpoint is a normal enabled (unless busy) HTML URL input
+with inputMode=url; no keyboard setup should be necessary. No speculative fix
+applied. Next: distinguish direct touchscreen vs Mac device control, check whether
+the caret appears and whether Notes shows the keyboard, then inspect WebView focus
+if the issue is app-specific. No URL/token or real infrastructure test yet.
+
+2026-12-05 resume: user reports paid Apple Developer enrollment and requests a
+beginner restart guide, not publication. Read-only checks confirm Xcode 27.2
+(27B52) selected, CocoaPods, Node 26.12.0, device/simulator Rust targets, existing
+ignored Xcode project and its Homebrew PATH fix. No build, signing, installation
+or launch performed in this resume. Recommended first path remains
+`cd apps/client` then `npm run tauri -- ios build --debug --open`, keeping the
+terminal alive, choosing the enrolled Apple Developer team and physical iPhone
+in Xcode, then Run. This embeds frontend assets and avoids the current Vite
+loopback-only host during first device acceptance. Hot-reload mobile development
+needs a separate small Vite TAURI_DEV_HOST change before recommending ios dev.
+Next: verify signed build and real iPhone launch; App Store release remains later.
+
+Latest follow-up: user's Xcode builds failed in `Build Rust Code` with
+`npm: command not found` (two latest xcactivitylogs); their destination was
+iPhone 18 Pro simulator, not the physical iPhone. Exact minimal shell probe:
+system-only PATH -> npm exit 127; adding /opt/homebrew/bin -> npm 11.20.0,
+exit 0. Added explicit Homebrew and Cargo PATH to the ignored local Xcode build
+script and its ignored project.yml; project.pbxproj passes plutil validation.
+No production source or signing setting was changed. Opened Xcode correctly via
+`npm run tauri -- ios build --debug --open`; frontend build passes and CLI stays
+alive in session 84595 to serve the Xcode Rust build phase. Next user action:
+select physical Mohamed's iPhone as run destination, keep Personal Team signing,
+then Run. Full Xcode/device pass remains pending; do not claim the shell probe
+proves application launch. Latest CoreDevice list now reports iPhone connected.
+
+Scope: generate the local iOS project and compile an unsigned physical-device
+application before configuring Personal Team signing and installing on the user's
+iPhone. No infrastructure or credential changes are included.
+
+Xcode 27.1 (27A9275) is selected at /Applications/Xcode.app/Contents/Developer;
+CocoaPods and aarch64-apple-ios are present. Installed XcodeGen 2.46.0 and
+Tauri-requested libimobiledevice 1.4.0_2 with its Homebrew dependencies through
+approved commands. `npm run tauri -- ios init --ci --skip-targets-install`
+succeeded in apps/client. Generated project:
+apps/client/src-tauri/gen/apple/vmanyware-client.xcodeproj (ignored, local only).
+No signing material or personal team identifier is committed.
+
+`npm run tauri -- ios build --debug --target aarch64 --no-sign --ci -- --locked`
+completed successfully, including frontend typecheck/build and actual iPhone
+native compilation/link/bundle. Unsigned output is local and ignored:
+apps/client/src-tauri/gen/apple/build/arm64/VMAnyware.ipa; ZIP listing confirms
+Payload/VMAnyware.app. This does not prove installation or launch.
+Sandboxed Xcode service access failed; the approved unsandboxed invocation is
+the active build, not an application failure. CoreDevice detects the user's
+iPhone 15 but reports unavailable; user was asked to check its Xcode device
+status while connected and unlocked. Tauri reports no signing certificate.
+
+Opened the generated project in Xcode with approval. Next: user selects the iOS
+target's Signing & Capabilities / Automatically manage signing / Personal Team;
+resolve device availability, then launch through the Tauri CLI so the Xcode Rust
+build script has its live CLI context. No signing credential was created by the
+agent. No iOS launch, SSH, key-store, or mobile-parity acceptance is claimed.
 
 ## Latest resume point — 2026-10-25 home Proxmox acceptance
 

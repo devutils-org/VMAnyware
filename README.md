@@ -10,7 +10,21 @@
   <a href="https://github.com/devutils-org">devutils</a>
 </p>
 
-## Linux server package
+## Direct Proxmox client migration
+
+The application entry point now connects directly to Proxmox over verified HTTPS,
+without a separate VMAnyware service. It reads version, nodes and the VM/container
+inventory visible to an API token. Reviewed start/graceful shutdown retain task
+identity in a local journal and resume GET-only tracking without automatic replay.
+It remembers public connection settings and optionally saves the API token in the
+iOS device Keychain after a verified connection (ADR 0101). Other platforms keep
+the token in native connection memory. Direct guest SSH, snapshot listing and
+reviewed disk snapshot creation/restoration and a private local definition catalog
+are available; direct provisioning is still being migrated. Real provider/device acceptance remains open.
+The existing server-backed implementation below does not establish direct-mode support.
+See [setup and acceptance](docs/direct-proxmox.md) and [ADR 0099](docs/decisions/0099-direct-proxmox-client-first.md).
+
+## Historical Linux server package
 
 `make package-server` creates a local release-binary archive with a systemd unit,
 root-only configuration example, template example, checksums and staging installer
@@ -28,8 +42,9 @@ These debug artifacts still require fresh runtime/device acceptance.
 
 ## Overview
 
-VMAnyware combines a native Tauri client, a self-hosted Rust API and an explicit
-Proxmox template catalog. Environment definitions outlive individual VMs.
+The original implementation combined a native Tauri client, a self-hosted Rust API
+and an explicit Proxmox template catalog. The following evidence describes that
+server-backed implementation, retained while direct-client slices are migrated.
 
 Implemented, with local/generated-provider evidence:
 

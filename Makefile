@@ -56,8 +56,8 @@ check-linux-client:
 	node scripts/check-linux.mjs client
 
 check-server:
-	cargo fmt -p vmanyware-server -- --check
-	cargo clippy -p vmanyware-server --all-targets -- -D warnings
+	cargo fmt -p vmanyware-server -p vmanyware-definition -- --check
+	cargo clippy -p vmanyware-server -p vmanyware-definition --all-targets -- -D warnings
 	cargo test -p vmanyware-server
 
 # Isolated localhost experiment; intentionally outside the application workspace.

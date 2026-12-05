@@ -1,5 +1,12 @@
 # Roadmap — VMAnyware
 
+**2026-12-05 architecture amendment:** [ADR 0099](docs/decisions/0099-direct-proxmox-client-first.md)
+replaces the mandatory self-hosted control plane with direct native Proxmox API
+access. Preserve the functional and safety requirements below, but migrate them
+as explicit client slices; server-specific implementation text is historical.
+The first direct-client milestone is secure read-only inventory on the iPhone.
+See [direct-client acceptance](docs/direct-proxmox.md) for current scope and gates.
+
 > **Mission:** Build a native, cross-platform application for reproducible Linux environments hosted on a self-managed Proxmox VE homelab.
 >
 > **Product promise:** Define an environment once, provision it on Proxmox, then manage and access it from desktop or mobile whenever needed.

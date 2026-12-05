@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/client/src-tauri", "server"]
+members = ["apps/client/src-tauri", "server", "crates/definition"]
 resolver = "2"
 
 [workspace.package]

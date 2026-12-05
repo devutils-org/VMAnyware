@@ -5999,6 +5999,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vmanyware-client"
 version = "0.1.0"
 dependencies = [
+ "core-foundation",
  "dbus-secret-service",
  "jni 0.22.4",
  "libc",
@@ -6009,8 +6010,10 @@ dependencies = [
  "russh",
  "rustls-platform-verifier",
  "security-framework",
+ "security-framework-sys",
  "serde",
  "serde_json",
+ "serde_norway",
  "sha2 0.10.9",
  "ssh-key 0.7.0-rc.11",
  "tauri",
@@ -6019,7 +6022,18 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "uuid",
+ "vmanyware-definition",
  "zeroize",
+]
+
+[[package]]
+name = "vmanyware-definition"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_norway",
+ "sha2 0.10.9",
+ "ssh-key 0.6.7",
 ]
 
 [[package]]
@@ -6041,6 +6055,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower",
+ "vmanyware-definition",
 ]
 
 [[package]]

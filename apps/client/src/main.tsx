@@ -2,8 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { isTauri } from "@tauri-apps/api/core";
 import "./styles.css";
-import { Workspace } from "./Workspace";
+import { DirectApp } from "./DirectApp";
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode><Workspace native={isTauri()} /></StrictMode>,
+  <StrictMode><DirectApp native={isTauri()} /></StrictMode>,
 );

@@ -4,6 +4,8 @@ name: Windows client source
   push:
     paths:
       - 'apps/client/**'
+      - 'crates/definition/**'
+      - 'examples/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -11,6 +13,8 @@ name: Windows client source
   pull_request:
     paths:
       - 'apps/client/**'
+      - 'crates/definition/**'
+      - 'examples/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
