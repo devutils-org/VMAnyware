@@ -1,3 +1,5 @@
+import { CreationWorkflow, manualWorkflowAvailable, type WorkflowEvidence } from "./CreationWorkflow";
+import { CreationCompletion, type ProvisioningEvidence } from "./CreationCompletion";
 import type { PackageStage } from "./CreationPackages";
 import type { FirstStartStage } from "./CreationFirstStart";
 import { CreationCloudInit, type CloudInitStage } from "./CreationCloudInit";
@@ -7,8 +9,8 @@ import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
 import { invoke } from "@tauri-apps/api/core";
 
 export type DirectActionRequest = { target: { node: string; vmid: number; type: "qemu" | "lxc" }; action: "start" | "shutdown" | "snapshot" | "restore"; snapshotName?: string; snapshot?: { name: string; description: string } };
-type Operation = { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage } & Omit<DirectActionRequest, "snapshot" | "action"> & { action: DirectActionRequest["action"] | "create"; id: string; endpoint: string; name: string; phase: "review" | "submitting" | "running" | "cloned" | "resources_configured" | "disk_configured" | "cloud_init_configured" | "succeeded" | "failed" | "uncertain" | "cancelled" | "acknowledged"; createdAt: number; expiresAt: number; upid: string | null; note: string; snapshot?: { request: { name: string; description: string }; power: string }; restore?: { snapshot: { name: string; description: string; createdAt: number } }; creation?: { instanceId: string; planHash: string; inputs?: { request: { templateVmid: number } } } };
-const terminal = (operation: Operation) => ["succeeded", "failed", "cancelled", "acknowledged"].includes(operation.phase);
+type Operation = WorkflowEvidence & ProvisioningEvidence & { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage } & Omit<DirectActionRequest, "snapshot" | "action"> & { action: DirectActionRequest["action"] | "create"; id: string; endpoint: string; name: string; phase: "review" | "submitting" | "running" | "cloned" | "resources_configured" | "disk_configured" | "cloud_init_configured" | "provisioned" | "succeeded" | "failed" | "uncertain" | "cancelled" | "acknowledged"; createdAt: number; expiresAt: number; upid: string | null; note: string; snapshot?: { request: { name: string; description: string }; power: string }; restore?: { snapshot: { name: string; description: string; createdAt: number } }; creation?: { instanceId: string; planHash: string; inputs?: { request: { templateVmid: number } } } };
+const terminal = (operation: Operation) => ["provisioned", "succeeded", "failed", "cancelled", "acknowledged"].includes(operation.phase);
 const actionLabel = (action: Operation["action"]) => action === "create" ? "Create environment" : action === "start" ? "Start" : action === "snapshot" ? "Create snapshot of" : action === "restore" ? "Restore" : "Shut down";
 
 export function DirectActions({ connectionId, request, onClose, onSettled }: { connectionId: number; request: DirectActionRequest | null; onClose: () => void; onSettled: () => void }) {
@@ -144,20 +146,24 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
         {operation.restore && <p>Restore snapshot: <strong>{operation.restore.snapshot.name}</strong></p>}
         {operation.snapshot && <p>Snapshot: <strong>{operation.snapshot.request.name}</strong> · {operation.snapshot.request.description || "No description"}</p>}
         <p><strong>{operation.phase.replace(/_/g," ")}</strong> · {operation.note}</p>
-        {!terminal(operation) && operation.phase !== "review" && <button type="button" disabled={working} onClick={() => void inspect(operation)}>Read task status</button>}
-        {operation.phase === "review" && <button type="button" disabled={working} onClick={async () => {
+        {!terminal(operation) && operation.workflow?.phase !== "active" && operation.phase !== "review" && <button type="button" disabled={working} onClick={() => void inspect(operation)}>Read task status</button>}
+        {operation.phase === "review" && operation.workflow?.phase !== "active" && <button type="button" disabled={working} onClick={async () => {
           try { update(await invoke<Operation>("cancel_proxmox_action", { connectionId, operationId: operation.id })); }
           catch (reason) { setError(String(reason)); }
         }}>Cancel unsubmitted review</button>}
         {operation.phase === "uncertain" && !operation.upid && <TaskAttachment operation={operation} disabled={working} onAttach={attach} />}
         {operation.phase === "uncertain" && <UnknownOutcome operation={operation} disabled={working} onAcknowledge={acknowledge} />}
+        {operation.phase === "provisioned" && <CreationCompletion operation={operation} connectionId={connectionId} onUpdate={update} />}
+        {operation.action === "create" && !terminal(operation) && <CreationWorkflow operation={operation} connectionId={connectionId} onUpdate={update} />}
+        {operation.action === "create" && manualWorkflowAvailable(operation) && <details className="manual-provisioning"><summary>Manual stage controls and recovery</summary>
         {operation.action === "create" && ["cloned","resources_configured","disk_configured","cloud_init_configured"].includes(operation.phase) && <CreationCpuMemory operation={operation} connectionId={connectionId} onUpdate={update} />}
         {operation.action === "create" && ["resources_configured","disk_configured","cloud_init_configured"].includes(operation.phase) && <CreationPrimaryDisk operation={operation} connectionId={connectionId} onUpdate={update} />}
         {operation.action === "create" && ["disk_configured","cloud_init_configured"].includes(operation.phase) && <CreationCloudInit operation={operation} connectionId={connectionId} onUpdate={update} />}
+        </details>}
         {operation.upid && <details><summary>{operation.action === "create" ? "Clone task details" : "Task details"}</summary><p className="mono">{operation.upid}</p><p className="hint">Historical task result; refresh the machine list to see its current state.</p></details>}
       </article>)}
       {operations.some(terminal) && <details><summary>History settings</summary><form onSubmit={clearHistory}>
-        <label className="check"><input type="checkbox" checked={clearConfirmed} onChange={event => setClearConfirmed(event.target.checked)} disabled={working} />Clear completed, failed, cancelled and acknowledged records for this server from this device. Unfinished actions will be kept.</label>
+        <label className="check"><input type="checkbox" checked={clearConfirmed} onChange={event => setClearConfirmed(event.target.checked)} disabled={working} />Clear provisioned, completed, failed, cancelled and acknowledged records for this server from this device, while saved environments and their original definitions remain retained. Unfinished actions will be kept.</label>
         <button type="submit" disabled={!clearConfirmed || working}>Clear completed history</button>
       </form></details>}
     </div>

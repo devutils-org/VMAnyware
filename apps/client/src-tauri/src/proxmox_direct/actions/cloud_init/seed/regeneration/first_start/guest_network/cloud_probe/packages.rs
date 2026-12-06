@@ -24,8 +24,8 @@ pub enum PackagePhase {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Packages {
-    id: String,
-    phase: PackagePhase,
+    pub(in crate::proxmox_direct::actions) id: String,
+    pub(in crate::proxmox_direct::actions) phase: PackagePhase,
     declarations: Vec<String>,
     expires_at: u64,
     launch: String,
@@ -36,7 +36,7 @@ pub struct Packages {
     verify_pid: Option<u32>,
     observed_at: Option<u64>,
 }
-fn valid_package(value: &str) -> bool {
+pub(in crate::proxmox_direct::actions) fn valid_package(value: &str) -> bool {
     let (name, version) = value
         .split_once('=')
         .map_or((value, None), |(n, v)| (n, Some(v)));

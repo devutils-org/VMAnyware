@@ -1,3 +1,4 @@
+import { DirectEnvironments } from "./DirectEnvironments";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { BrandMark } from "./BrandMark";
@@ -161,6 +162,7 @@ export function DirectWorkspace({ native }: { native: boolean }) {
         setSaved(null); setEndpoint("https://"); setTokenId(""); setCaPem(""); setSecret(""); setUseSavedToken(false); setRememberToken(false);
       }}>Forget saved connection settings</button>}
     </form>
+    <DirectEnvironments native={native} />
   </main>;
 
   const machines = inventory.machines.filter(machine => (!node || machine.node === node)
@@ -192,6 +194,7 @@ export function DirectWorkspace({ native }: { native: boolean }) {
         {!machines.length && <div className="empty"><h2>{inventory.machines.length ? "No matching machines" : "No machines visible"}</h2><p>{inventory.machines.length ? "Try a different search or node." : "This token sees no machines. Your server may be empty, or the token may need additional read permissions."}</p></div>}
       </section>
       {snapshotTarget && <DirectSnapshots key={`${inventory.connectionId}.${snapshotTarget.node}.${snapshotTarget.type}.${snapshotTarget.vmid}`} connectionId={inventory.connectionId} target={snapshotTarget} onClose={() => setSnapshotTarget(null)} onCreate={setDirectActionRequest} disabled={busy || powerRequest !== null} revision={snapshotRevision} />}
+      <DirectEnvironments native={native} connectionId={inventory.connectionId} endpoint={inventory.endpoint} />
       <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} request={powerRequest} onClose={() => setDirectActionRequest(null)} onSettled={() => { void refresh(); setSnapshotRevision(value => value + 1); }} />
     </main>
   </div></div>;

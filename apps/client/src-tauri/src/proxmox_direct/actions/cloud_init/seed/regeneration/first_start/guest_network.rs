@@ -7,13 +7,13 @@ const UNVERIFIED:&str="Guest network could not be verified. Check guest-agent av
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GuestNetwork {
-    ipv4: Ipv4Addr,
+    pub(in crate::proxmox_direct::actions) ipv4: Ipv4Addr,
     interface: String,
-    mac: String,
-    observed_at: u64,
+    pub(in crate::proxmox_direct::actions) mac: String,
+    pub(in crate::proxmox_direct::actions) observed_at: u64,
 }
 impl GuestNetwork {
-    pub(super) fn valid(&self) -> bool {
+    pub(in crate::proxmox_direct::actions) fn valid(&self) -> bool {
         usable(self.ipv4)
             && valid_name(&self.interface)
             && self.observed_at > 0
@@ -140,7 +140,10 @@ impl Provider {
         }
         Ok(())
     }
-    async fn guest_network(&self, op: &Operation) -> Result<Option<GuestNetwork>, String> {
+    pub(in crate::proxmox_direct::actions) async fn guest_network(
+        &self,
+        op: &Operation,
+    ) -> Result<Option<GuestNetwork>, String> {
         tokio::time::timeout(std::time::Duration::from_secs(20), async {
             let stage = op.first_start.as_ref().ok_or(INVALID)?;
             self.network_guard(op, stage).await?;
@@ -175,6 +178,27 @@ pub struct GuestSshTarget {
     port: u16,
     username: String,
     label: String,
+}
+impl GuestSshTarget {
+    pub(in crate::proxmox_direct::actions) fn from_operation(
+        operation: &Operation,
+        network: &GuestNetwork,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            host: network.ipv4.to_string(),
+            port: 22,
+            username: operation
+                .creation
+                .as_ref()
+                .ok_or(INVALID)?
+                .guest_user()
+                .to_string(),
+            label: format!(
+                "{} · {} / {}",
+                operation.name, operation.target.node, operation.target.vmid
+            ),
+        })
+    }
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -227,21 +251,7 @@ impl DirectProxmox {
     ) -> Result<GuestSshPreparation, String> {
         let operation = self.read_guest_network(connection, id).await?;
         let network=operation.first_start.as_ref().and_then(|stage|stage.guest_network.as_ref()).ok_or("No freshly verified guest address is available. Read the network or enter an inspected address manually in SSH sessions.")?;
-        let username = operation
-            .creation
-            .as_ref()
-            .ok_or(INVALID)?
-            .guest_user()
-            .to_string();
-        let target = GuestSshTarget {
-            host: network.ipv4.to_string(),
-            port: 22,
-            username,
-            label: format!(
-                "{} · {} / {}",
-                operation.name, operation.target.node, operation.target.vmid
-            ),
-        };
+        let target = GuestSshTarget::from_operation(&operation, network)?;
         Ok(GuestSshPreparation { operation, target })
     }
 }

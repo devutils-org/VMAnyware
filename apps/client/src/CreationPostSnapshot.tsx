@@ -1,7 +1,8 @@
+import { CreationCompletion, type ProvisioningEvidence } from "./CreationCompletion";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 export type PostSnapshotStage = { id: string; phase: "not_requested" | "review" | "submitting" | "running" | "verified" | "uncertain" | "failed" | "cancelled"; request: { name: string; description: string }; expiresAt: number; createdAt: number; upid: string | null };
-type SnapshotOperation = { id: string; note: string; target: { node: string; vmid: number }; postSnapshot?: PostSnapshotStage };
+type SnapshotOperation = ProvisioningEvidence & { id: string; note: string; target: { node: string; vmid: number }; postSnapshot?: PostSnapshotStage };
 export function CreationPostSnapshot<T extends SnapshotOperation>({ operation, connectionId, onUpdate }: { operation: T; connectionId: number; onUpdate: (operation: T) => void }) {
   const [consent,setConsent] = useState(false), [busy,setBusy] = useState(false), [error,setError] = useState("");
   const [upid,setUpid] = useState(""), [attachConsent,setAttachConsent] = useState(false);
@@ -44,6 +45,7 @@ export function CreationPostSnapshot<T extends SnapshotOperation>({ operation, c
       <label>Provisioning snapshot UPID<input value={upid} disabled={busy} onChange={event=>{setUpid(event.target.value);setAttachConsent(false);}} autoComplete="off" spellCheck={false}/></label>
       <label className="check"><input type="checkbox" checked={attachConsent} disabled={busy} onChange={event=>setAttachConsent(event.target.checked)}/>I verified the target, snapshot action/name and time in Proxmox.</label><button disabled={busy||!validTask||!attachConsent}>Attach provisioning snapshot task</button>
     </form></details>}</>}
+    {(stage?.phase === "verified" || stage?.phase === "not_requested") && <CreationCompletion operation={operation} connectionId={connectionId} onUpdate={onUpdate} />}
     <p>{operation.note}</p>{busy&&<p role="status">Checking provisioning snapshot…</p>}{error&&<p role="alert" className="error">{error}</p>}
   </section>;
 }

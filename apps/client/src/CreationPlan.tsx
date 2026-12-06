@@ -1,3 +1,5 @@
+import { CreationWorkflow, manualWorkflowAvailable, type WorkflowEvidence } from "./CreationWorkflow";
+import { CreationCompletion, type ProvisioningEvidence } from "./CreationCompletion";
 import type { PackageStage } from "./CreationPackages";
 import type { FirstStartStage } from "./CreationFirstStart";
 import { CreationCloudInit, type CloudInitStage } from "./CreationCloudInit";
@@ -9,7 +11,7 @@ import type { CreationOptions } from "./CreationResources";
 
 type Definition = { name: string; hash: string };
 type Mapping = { definitionName: string; definitionHash: string; node: string; templateVmid: number; targetVmid: number; storage: string; bridge: string; diskDevice: string; guestUser: string };
-type Review = { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage; id: string; phase: string; note: string; upid: string | null; expiresAt: number; target: { vmid: number; node: string }; creation: { instanceId: string; planHash: string } };
+type Review = WorkflowEvidence & ProvisioningEvidence & { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage; id: string; phase: string; note: string; upid: string | null; expiresAt: number; target: { vmid: number; node: string }; creation: { instanceId: string; planHash: string } };
 const blankAttestation = { imageVerified: false, defaultUserPasswordLocked: false, defaultUserNoAuthorizedKeys: false };
 type Plan = { planHash: string; inputs: { image: string; sourceDiskBytes: number; cloudInitDrive: string; resources: { cpu: number; memoryMiB: number; diskGiB: number }; request: Mapping }; unverified: string[] };
 
@@ -67,11 +69,11 @@ export function CreationPlan({ resources }: { resources: CreationOptions }) {
     finally { reading.current = false; }
   }
   useEffect(() => {
-    if (!review || !(review.phase === "running" || (review.phase === "uncertain" && review.upid))) return;
+    if (!review || review.workflow?.phase === "active" || !(review.phase === "running" || (review.phase === "uncertain" && review.upid))) return;
     const poll = () => { if (!busy && document.visibilityState !== "hidden") void readClone(); };
     const timer = setInterval(poll, 2500); document.addEventListener("visibilitychange", poll); window.addEventListener("online", poll);
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); window.removeEventListener("online", poll); };
-  }, [review?.id, review?.phase, review?.upid, busy]);
+  }, [review?.id, review?.phase, review?.upid, review?.workflow?.phase, busy]);
   const selections: { key: keyof typeof fields; label: string; options: { value: string; label: string }[] }[] = [
     { key: "definition", label: "Saved definition", options: definitions.map(item => ({ value: item.name, label: item.name })) },
     { key: "template", label: "Template for the definition's image", options: resources.templates.map(item => ({ value: String(item.vmid), label: `${item.name || "Unnamed template"} · ${item.vmid}` })) },
@@ -107,15 +109,18 @@ export function CreationPlan({ resources }: { resources: CreationOptions }) {
       </fieldset>}
     </div>}
     {review && <div className="saved-creation-review stack"><h3>{review.phase === "review" ? "Creation review saved · no VM created" : `Creation · ${review.phase.replace(/_/g," ")}`}</h3><p>Target {review.target.node} / {review.target.vmid} · review expires {new Date(review.expiresAt * 1000).toLocaleTimeString()}</p><p className="mono">Instance {review.creation.instanceId}</p><p role="status">{review.note}</p>
+      {review.phase !== "provisioned" && <CreationWorkflow operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}
+      {review.phase === "provisioned" ? <CreationCompletion operation={review} connectionId={resources.connectionId} onUpdate={setReview} /> : manualWorkflowAvailable(review) && <details className="manual-provisioning"><summary>Manual stage controls and recovery</summary>
       {review.phase === "review" ? <>
         <p>Full cloning allocates storage for this new stopped VM. Disconnecting does not cancel an accepted Proxmox task.</p>
         <label className="check"><input id="clone-consent" type="checkbox" checked={cloneConsent} onChange={event => setCloneConsent(event.target.checked)} disabled={busy} />I approve cloning the reviewed template into VM {review.target.vmid} on {review.target.node}.</label>
         <button type="button" className="primary" disabled={busy || !cloneConsent} onClick={() => void confirmClone()}>Clone reviewed VM {review.target.vmid}</button>
         <button type="button" disabled={busy} onClick={() => void cancelReview()}>Cancel saved creation review</button>
       </> : <>
-        {["cloned","resources_configured","disk_configured","cloud_init_configured"].includes(review.phase) ? <><p>{review.firstStart && !["review","cancelled"].includes(review.firstStart.phase) ? "See first-start status below. Guest readiness remains unverified." : "Clone is stopped. Remaining environment configuration and readiness are pending."}</p><CreationCpuMemory operation={review} connectionId={resources.connectionId} onUpdate={setReview} />{["resources_configured","disk_configured","cloud_init_configured"].includes(review.phase) && <CreationPrimaryDisk operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}{["disk_configured","cloud_init_configured"].includes(review.phase) && <CreationCloudInit operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}</> : <button type="button" disabled={busy} onClick={() => void readClone()}>Read clone task</button>}
+        {review.phase === "provisioned" ? <CreationCompletion operation={review} connectionId={resources.connectionId} onUpdate={setReview} /> : ["cloned","resources_configured","disk_configured","cloud_init_configured"].includes(review.phase) ? <><p>{review.firstStart && !["review","cancelled"].includes(review.firstStart.phase) ? "See first-start status below. Guest readiness remains unverified." : "Clone is stopped. Remaining environment configuration and readiness are pending."}</p><CreationCpuMemory operation={review} connectionId={resources.connectionId} onUpdate={setReview} />{["resources_configured","disk_configured","cloud_init_configured"].includes(review.phase) && <CreationPrimaryDisk operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}{["disk_configured","cloud_init_configured"].includes(review.phase) && <CreationCloudInit operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}</> : <button type="button" disabled={busy} onClick={() => void readClone()}>Read clone task</button>}
         <p className="hint">The operation is retained in Action history. If the result is unknown, inspect Proxmox and attach the matching task ID there; do not clone again.</p>
       </>}
+      </details>}
     </div>}
 
   </section>;

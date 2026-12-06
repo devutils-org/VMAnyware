@@ -23,8 +23,8 @@ pub struct FirstStart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(in crate::proxmox_direct::actions) cloud_probe:
         Option<guest_network::cloud_probe::CloudProbe>,
-    id: String,
-    phase: StartPhase,
+    pub(in crate::proxmox_direct::actions) id: String,
+    pub(in crate::proxmox_direct::actions) phase: StartPhase,
     expected: SeedInspection,
     expires_at: u64,
     launch: String,
@@ -33,6 +33,20 @@ pub struct FirstStart {
     upid: Option<String>,
 }
 impl FirstStart {
+    pub(in crate::proxmox_direct::actions) fn without_network_observation(&mut self) {
+        self.guest_network = None;
+        self.network_check = None;
+    }
+    pub(in crate::proxmox_direct::actions) fn retained_digest<'a>(
+        &'a self,
+        op: &'a Operation,
+    ) -> &'a str {
+        op.post_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.accepted_digest())
+            .unwrap_or(self.expected.config_digest.as_str())
+    }
+
     pub(in crate::proxmox_direct::actions) fn valid(&self, target: &Target) -> bool {
         uuid::Uuid::parse_str(&self.id).is_ok()
             && self.expected.valid()

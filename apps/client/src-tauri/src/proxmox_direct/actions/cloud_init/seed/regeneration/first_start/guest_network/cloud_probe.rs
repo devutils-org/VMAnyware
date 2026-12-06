@@ -18,8 +18,8 @@ pub enum ProbePhase {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CloudProbe {
-    id: String,
-    phase: ProbePhase,
+    pub(in crate::proxmox_direct::actions) id: String,
+    pub(in crate::proxmox_direct::actions) phase: ProbePhase,
     digest: String,
     expires_at: u64,
     launch: String,

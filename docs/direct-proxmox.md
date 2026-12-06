@@ -518,3 +518,112 @@ attachment; no new snapshot is sent. Requested failures remain a gate for final
 provisioning, rather than being silently ignored. Snapshot metadata does not prove
 application consistency, independent backup, restored contents or full environment
 readiness. See [ADR 0117](decisions/0117-direct-provisioning-snapshot.md).
+
+## Final provisioning observation
+
+After the Cloud-Init, package and definition-requested snapshot gates, select
+**Finish provisioning with fresh checks**. This performs only bounded reads:
+owned running guest, expected configuration, no pending settings and one usable
+IPv4 on the retained MAC. Failed observation keeps provisioning unfinished and
+allows a new read-only attempt. It never repeats a guest process or VM mutation.
+
+Successful completion records `provisioned` with a dated network observation and
+preserves the original definition/instance identity in action history. The final
+view replaces provisioning controls with the saved summary and explicit fresh
+network/SSH actions. Reopening the app preserves the result; it is historical,
+not a live health indicator. Verify the fresh guest address, SSH host key and
+selected authentication key before working in the guest. Full readiness and real
+infrastructure/platform acceptance remain open. Clearing completed history removes its action trace while the saved-environment
+registry retains the original instance evidence and canonical definition; reusable
+definitions also remain in the separate catalog. See [ADR 0118](decisions/0118-direct-provisioning-completion.md).
+
+## Guided foreground provisioning
+
+The selected template must already contain working Cloud-Init and a working
+QEMU guest agent, with the Proxmox guest-agent option enabled. Guided execution
+does not install or enable the agent as a bootstrap workaround.
+
+After saving a creation review, choose **Review complete provisioning**. Review
+its exact endpoint/VM, resources, network, guest user, public keys, packages and
+optional disk snapshot. Confirm the selected image's default user and approve the
+complete effects. The app then advances through the existing retained stages
+while the view is open, visible and online; there is no required backend service.
+
+Use **Pause guided provisioning** to stop subsequent steps even while a request
+is pending. The current claimed step and accepted Proxmox tasks may still finish.
+Leaving the view stops scheduling new steps. Closing/restarting the app or
+changing the connection requires **Review remaining provisioning** and new
+consent. Approval is bounded to thirty minutes; each stage keeps its own expiry,
+preflight and one-shot submission rules. Verified steps are preserved.
+
+If a result is uncertain, use the manual recovery details or Action history to
+read a retained task/PID, or explicitly attach an inspected matching task after a
+lost response. Guided execution cannot bypass an unresolved stage. It never
+repeats an uncertain mutation/process or automatically cleans up the VM. Guest
+network/Cloud-Init observation is bounded to five minutes and at most thirty fixed
+read-only status processes per approved run. Package installation and independent
+verification remain separate one-shot processes. A completed result is historical
+provisioning evidence; SSH access remains an explicit independently trusted
+connection. See [ADR 0119](decisions/0119-direct-foreground-provisioning-workflow.md).
+
+
+## Retained environments
+
+**Saved environments** lists completed instances on this device even before
+connecting. It includes the original canonical definition, definition/plan hashes,
+endpoint/node/VMID, instance identity and dated provisioning proof. Clearing action
+history keeps this registry. Refresh the saved list after completing a new instance.
+These are local historical records, not an inventory of currently running guests.
+
+Connect to the exact saved endpoint before selecting **Observe saved instance**.
+The app checks the retained identity marker, current power and configuration
+fingerprint using bounded reads. It distinguishes a matching identity, a different
+VM reusing the VMID, a target not visible on the retained node and an unavailable
+observation. Not visible does not establish deletion. A failed read clears prior
+observed power while retaining the historical provisioning result.
+
+**Prepare SSH for saved instance** works after clearing the original action. It
+requires a fresh owned running guest with the retained configuration, no pending
+settings and a usable address on its retained MAC. The historical address is not
+reused automatically. Verify the SSH host key and choose authentication in SSH
+sessions as usual. Changed or stopped targets cannot produce a prepared address;
+inspect deliberate configuration changes before using manual SSH sessions.
+
+The first read of the previous journal migrates schema 1 or 2 to schema 3 atomically,
+including backfill before history clear. The bounded combined store retains up to
+128 completed instances and 512 operations within 2 MiB, without automatic eviction.
+Instance retirement, failed-attempt cleanup, deletion and recreation remain open.
+See [ADR 0120](decisions/0120-retained-direct-environment-registry.md).
+
+
+## Read-only deletion review
+
+In Saved environments, connect to the matching server and select **Review instance
+deletion**. Stop the instance separately first. The review does not change power,
+protection, credentials or VM data. It requires matching retained identity,
+unlocked/unprotected stopped state, no pending settings, complete snapshots,
+authoritative image ownership, stable storage/configuration scope and no local
+unfinished action, HA resource or replication job. Permission-filtered empty lists
+without effective audit visibility are insufficient.
+
+The saved read distinguishes candidate live/unused/Cloud-Init/RAM/fleecing volumes,
+snapshot metadata, preserved media and observed unreferenced owned images on
+inspected storages. It describes the fixed future metadata/firewall/permission/
+IPAM cleanup effects. Job purge, bulk unreferenced-disk destruction and lock bypass
+remain disabled; original definition and instance evidence remain retained.
+
+A successful review has a fingerprint and two-minute expiry. It is historical read
+evidence and grants no destructive authority, including after restart or offline.
+A failed refresh removes the previous review. There is no direct deletion button
+or dispatch in this step. Real deletion still requires explicit target/data-loss
+approval, a durable no-replay intent, fresh full-scope comparison, task recovery
+and independent absence evidence. See [ADR 0121](decisions/0121-direct-read-only-deletion-review.md).
+
+### Direct deletion execution checkpoint
+
+[ADR 0122](decisions/0122-direct-deletion-execution-checkpoint.md) adds explicit
+one-shot deletion consent, task recovery and independent absence/preservation
+verification. It supersedes earlier statements that direct DELETE is unavailable.
+The definition remains saved. Execution-specific UI/mobile acceptance and a real
+explicitly approved disposable-target run remain pending; task OK alone never
+proves complete deletion.

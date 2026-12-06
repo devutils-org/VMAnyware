@@ -15,8 +15,8 @@ pub enum RegenerationPhase {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Regeneration {
-    id: String,
-    phase: RegenerationPhase,
+    pub(in crate::proxmox_direct::actions) id: String,
+    pub(in crate::proxmox_direct::actions) phase: RegenerationPhase,
     expected: SeedInspection,
     expires_at: u64,
     launch: String,

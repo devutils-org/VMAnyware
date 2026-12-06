@@ -80,6 +80,46 @@ enum Reply {
     ChangedPostSnapshotConfig,
     FailedPostSnapshot,
 }
+#[derive(Clone, Copy, Default)]
+enum DeletionCase {
+    #[default]
+    Normal,
+    Protected,
+    MissingOwner,
+    ForeignOwner,
+    DuplicateInventory,
+    OversizedInventory,
+    Ha,
+    Replication,
+    MissingAudit,
+    RevokedAudit,
+    ManagementChanged,
+    ConfigChanged,
+    SnapshotOnlyDisk,
+    SnapshotForeign,
+    SnapshotIncomplete,
+    HostPath,
+    UnknownSpecial,
+    OversizedScope,
+}
+#[derive(Default)]
+struct DeletionFixture {
+    denied_mutation: bool,
+    denied_visibility: bool,
+    lost_reply: bool,
+    wrong_task: bool,
+    failed_task: bool,
+    remaining_volume: bool,
+    missing_preserved: bool,
+    refused_absence: bool,
+    deleted: bool,
+    task_reads: usize,
+    active: bool,
+    case: DeletionCase,
+    config_reads: usize,
+    permission_reads: usize,
+    ha_reads: usize,
+}
 struct Fixture {
     endpoint: String,
     ca: String,
@@ -93,6 +133,7 @@ struct Fixture {
     first_start_upid: String,
     network_reads: Arc<AtomicUsize>,
     network_bad: Arc<AtomicBool>,
+    network_reply: Arc<std::sync::Mutex<Option<Reply>>>,
     probe_execs: Arc<AtomicUsize>,
     probe_reads: Arc<AtomicUsize>,
     package_installs: Arc<AtomicUsize>,
@@ -107,6 +148,13 @@ struct Fixture {
     pending_resources: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
     changed: Arc<AtomicBool>,
+    env_visible: Arc<AtomicBool>,
+    env_foreign: Arc<AtomicBool>,
+    env_stopped: Arc<AtomicBool>,
+    env_forbidden: Arc<AtomicBool>,
+    deletion_fixture: Arc<std::sync::Mutex<DeletionFixture>>,
+    delete_requests: Arc<AtomicUsize>,
+    delete_upid: String,
     task: tokio::task::JoinHandle<()>,
     upid: String,
 }
@@ -117,6 +165,23 @@ impl Drop for Fixture {
 }
 
 async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
+    let env_visible = Arc::new(AtomicBool::new(true));
+    let visible = env_visible.clone();
+    let env_foreign = Arc::new(AtomicBool::new(false));
+    let foreign = env_foreign.clone();
+    let env_stopped = Arc::new(AtomicBool::new(false));
+    let stopped = env_stopped.clone();
+    let env_forbidden = Arc::new(AtomicBool::new(false));
+    let forbidden = env_forbidden.clone();
+    let deletion_fixture = Arc::new(std::sync::Mutex::new(DeletionFixture::default()));
+    let deletion_state = deletion_fixture.clone();
+    let delete_requests = Arc::new(AtomicUsize::new(0));
+    let deletions = delete_requests.clone();
+    let delete_upid = format!(
+        "UPID:pve:00000009:00000002:{:08X}:qmdestroy:401:reader@pve!mobile:",
+        now()
+    );
+    let deletion_task = delete_upid.clone();
     let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let ca = certificate.cert.pem();
     let config = tokio_rustls::rustls::ServerConfig::builder()
@@ -151,6 +216,8 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
     let starts = first_start_posts.clone();
     let network_reads = Arc::new(AtomicUsize::new(0));
     let networks = network_reads.clone();
+    let network_reply = Arc::new(std::sync::Mutex::new(None));
+    let network_mode = network_reply.clone();
     let network_bad = Arc::new(AtomicBool::new(false));
     let bad_network = network_bad.clone();
     let probe_execs = Arc::new(AtomicUsize::new(0));
@@ -563,14 +630,135 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                         serde_json::json!({"data":id})
                     }
                 }
+            } else if method == "DELETE" {
+                assert_eq!(
+                    path,
+                    "/api2/json/nodes/pve/qemu/401?purge=0&destroy-unreferenced-disks=0"
+                );
+                assert_eq!(&request[header_end..], b"");
+                deletions.fetch_add(1, Ordering::SeqCst);
+                let mut state = deletion_state.lock().unwrap();
+                state.deleted = true;
+                if state.lost_reply {
+                    continue;
+                }
+                serde_json::json!({"data":if state.wrong_task {deletion_task.replace(":401:",":999:")}else{deletion_task.clone()}})
             } else {
                 assert_eq!(method, "GET");
-                if path == "/api2/json/version" {
+                let deletion_active = deletion_state.lock().unwrap().active;
+                if deletion_active
+                    && path.starts_with("/api2/json/access/permissions?path=%2Fstorage%2F")
+                {
+                    let state = deletion_state.lock().unwrap();
+                    let storage = if path.ends_with("local-lvm") {
+                        "local-lvm"
+                    } else if path.ends_with("local") {
+                        "local"
+                    } else {
+                        panic!("unexpected storage visibility path")
+                    };
+                    serde_json::json!({"data":{format!("/storage/{storage}"):if state.denied_visibility {serde_json::json!({})}else{serde_json::json!({"Datastore.Allocate":0})}}})
+                } else if deletion_active
+                    && (path
+                        == "/api2/json/nodes/pve/storage/local-lvm/content?content=images%2Ciso"
+                        || path
+                            == "/api2/json/nodes/pve/storage/local/content?content=images%2Ciso")
+                {
+                    let state = deletion_state.lock().unwrap();
+                    let mut rows: Vec<_> = if path.contains("/storage/local/") {
+                        vec![serde_json::json!({"volid":"local:iso/debian.iso"})]
+                    } else {
+                        ["vm-401-disk-0","vm-401-cloudinit","vm-401-disk-1","vm-401-fleece","vm-401-state-before-work","vm-401-disk-orphan","vm-401-disk-old"].iter().enumerate().filter(|(index,_)|!state.deleted||*index>=5||(*index==0&&state.remaining_volume)).map(|(_,name)|serde_json::json!({"volid":format!("local-lvm:{name}"),"vmid":777,"format":"raw"})).collect()
+                    };
+                    if state.deleted && state.missing_preserved {
+                        rows.retain(|row| row["volid"] != "local-lvm:vm-401-disk-orphan");
+                    }
+                    serde_json::json!({"data":rows})
+                } else if deletion_active && path == "/api2/json/cluster/nextid?vmid=401" {
+                    let state = deletion_state.lock().unwrap();
+                    if !state.deleted || state.refused_absence {
+                        http = "500 Internal Server Error";
+                        serde_json::json!({"error":"private fixture-secret"})
+                    } else {
+                        serde_json::json!({"data":401})
+                    }
+                } else if deletion_active
+                    && path.contains(":qmdestroy:401:")
+                    && path.ends_with("/status")
+                {
+                    let mut state = deletion_state.lock().unwrap();
+                    state.task_reads += 1;
+                    serde_json::json!({"data":{"node":"pve","upid":deletion_task,"status":if state.task_reads==1{"running"}else{"stopped"},"exitstatus":if state.failed_task{"private fixture-secret"}else{"OK"}}})
+                } else if deletion_active
+                    && path == "/api2/json/access/permissions?path=%2Fvms%2F401"
+                {
+                    let mut state = deletion_state.lock().unwrap();
+                    state.permission_reads += 1;
+                    if matches!(state.case, DeletionCase::MissingAudit)
+                        || (matches!(state.case, DeletionCase::RevokedAudit)
+                            && state.permission_reads >= 3)
+                    {
+                        serde_json::json!({"data":{}})
+                    } else {
+                        serde_json::json!({"data":{"/vms/401":if state.denied_mutation {serde_json::json!({"VM.Audit":0})}else{serde_json::json!({"VM.Audit":0,"VM.Allocate":0})}}})
+                    }
+                } else if deletion_active && path == "/api2/json/cluster/ha/resources" {
+                    let mut state = deletion_state.lock().unwrap();
+                    state.ha_reads += 1;
+                    serde_json::json!({"data":if matches!(state.case,DeletionCase::Ha)||(matches!(state.case,DeletionCase::ManagementChanged)&&state.ha_reads>=2){serde_json::json!([{"sid":"vm:401","state":"disabled"}])}else{serde_json::json!([{"sid":"vm:777","private":"fixture-secret"}])}})
+                } else if deletion_active && path == "/api2/json/cluster/replication" {
+                    let state = deletion_state.lock().unwrap();
+                    serde_json::json!({"data":if matches!(state.case,DeletionCase::Replication){serde_json::json!([{"id":"401-0","guest":401,"disable":1,"remove_job":"full"}])}else{serde_json::json!([])}})
+                } else if deletion_active
+                    && path
+                        == "/api2/json/nodes/pve/storage/local-lvm/content?content=images&vmid=401"
+                {
+                    let state = deletion_state.lock().unwrap();
+                    let mut rows:Vec<_>=["vm-401-disk-0","vm-401-cloudinit","vm-401-disk-1","vm-401-fleece","vm-401-state-before-work","vm-401-disk-orphan","vm-401-disk-old"].iter().map(|name|serde_json::json!({"volid":format!("local-lvm:{name}"),"vmid":401,"format":"raw","private":"fixture-secret"})).collect();
+                    if matches!(state.case, DeletionCase::MissingOwner) {
+                        rows[0].as_object_mut().unwrap().remove("vmid");
+                    }
+                    if matches!(state.case, DeletionCase::ForeignOwner) {
+                        rows[0]["vmid"] = serde_json::json!(777);
+                    }
+                    if matches!(state.case, DeletionCase::DuplicateInventory) {
+                        rows.push(rows[0].clone());
+                    }
+                    if matches!(state.case, DeletionCase::OversizedInventory) {
+                        rows=(0..1025).map(|id|serde_json::json!({"volid":format!("local-lvm:vm-401-disk-{id}"),"vmid":401,"format":"raw"})).collect();
+                    }
+                    serde_json::json!({"data":rows})
+                } else if deletion_active && path == "/api2/json/nodes/pve/qemu/401/snapshot" {
+                    let state = deletion_state.lock().unwrap();
+                    serde_json::json!({"data":[{"name":"current"},{"name":"before-work","description":"Before work","snaptime":1700000000,"vmstate":1,"snapstate":if matches!(state.case,DeletionCase::SnapshotIncomplete){Some("prepare")}else{None}}]})
+                } else if deletion_active
+                    && path == "/api2/json/nodes/pve/qemu/401/snapshot/before-work/config"
+                {
+                    let state = deletion_state.lock().unwrap();
+                    let mut config = serde_json::json!({"template":0,"description":clone_marker.lock().unwrap().clone(),"scsi0":"local-lvm:vm-401-disk-0,size=40G","ide2":"local-lvm:vm-401-cloudinit,media=cdrom","vmstate":"local-lvm:vm-401-state-before-work","private":"fixture-secret"});
+                    if matches!(state.case, DeletionCase::SnapshotForeign) {
+                        config["description"] = serde_json::json!("other instance");
+                    }
+                    if matches!(state.case, DeletionCase::SnapshotOnlyDisk) {
+                        config["scsi1"] = serde_json::json!("local-lvm:vm-401-disk-old,size=4G");
+                    }
+                    serde_json::json!({"data":config})
+                } else if path == "/api2/json/version" {
                     serde_json::json!({"data":{"version":"9.2.2"}})
                 } else if path == "/api2/json/nodes" {
                     serde_json::json!({"data":[{"node":"pve","status":"online"}]})
                 } else if path == "/api2/json/cluster/resources?type=vm" {
-                    serde_json::json!({"data":[{"node":"pve","vmid":201,"type":route,"name":"fixture guest","status":status,"template":if action==Action::Create{1}else{0}}]})
+                    let mut machines = vec![
+                        serde_json::json!({"node":"pve","vmid":201,"type":route,"name":"fixture guest","status":status,"template":if action==Action::Create{1}else{0}}),
+                    ];
+                    if action == Action::Create
+                        && !clone_marker.lock().unwrap().is_empty()
+                        && visible.load(Ordering::SeqCst)
+                        && !deletion_state.lock().unwrap().deleted
+                    {
+                        machines.push(serde_json::json!({"node":"pve","vmid":401,"type":"qemu","name":"kernel-lab","status":if stopped.load(Ordering::SeqCst){"stopped"}else{"running"},"template":0}));
+                    }
+                    serde_json::json!({"data":machines})
                 } else if action == Action::Create
                     && path == "/api2/json/nodes/pve/qemu/401/feature?feature=snapshot"
                 {
@@ -626,6 +814,7 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                 } else if action == Action::Create
                     && path == "/api2/json/nodes/pve/qemu/401/agent/network-get-interfaces"
                 {
+                    let reply = network_mode.lock().unwrap().unwrap_or(reply);
                     networks.fetch_add(1, Ordering::SeqCst);
                     if bad_network.load(Ordering::SeqCst)
                         || matches!(reply, Reply::GuestNetworkForbidden)
@@ -708,8 +897,14 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                     serde_json::json!({"data":config})
                 } else if action == Action::Create
                     && path == "/api2/json/nodes/pve/qemu/401/config?current=1"
+                    && forbidden.load(Ordering::SeqCst)
                 {
-                    let mut config = serde_json::json!({"digest":if change.load(Ordering::SeqCst)||(first_started.load(Ordering::SeqCst)&&matches!(reply,Reply::ChangedAfterStart)){"e".repeat(40)}else if applied.load(Ordering::SeqCst){"d".repeat(40)}else{"c".repeat(40)},"sockets":1,"cores":if applied.load(Ordering::SeqCst){4}else{1},"vcpus":if applied.load(Ordering::SeqCst){4}else{1},"memory":if applied.load(Ordering::SeqCst){"8192"}else{"1024"},"cpulimit":0,"balloon":0,"name":"kernel-lab","template":0,"description":if matches!(reply,Reply::WrongCloneOwner){"foreign".into()}else{clone_marker.lock().unwrap().clone()}});
+                    http = "403 Forbidden";
+                    serde_json::json!({"error":"private fixture-secret"})
+                } else if action == Action::Create
+                    && path == "/api2/json/nodes/pve/qemu/401/config?current=1"
+                {
+                    let mut config = serde_json::json!({"digest":if change.load(Ordering::SeqCst)||(first_started.load(Ordering::SeqCst)&&matches!(reply,Reply::ChangedAfterStart)){"e".repeat(40)}else if applied.load(Ordering::SeqCst){"d".repeat(40)}else{"c".repeat(40)},"sockets":1,"cores":if applied.load(Ordering::SeqCst){4}else{1},"vcpus":if applied.load(Ordering::SeqCst){4}else{1},"memory":if applied.load(Ordering::SeqCst){"8192"}else{"1024"},"cpulimit":0,"balloon":0,"name":"kernel-lab","template":0,"description":if matches!(reply,Reply::WrongCloneOwner)||foreign.load(Ordering::SeqCst){"foreign".into()}else{clone_marker.lock().unwrap().clone()}});
                     if first_started.load(Ordering::SeqCst)
                         && matches!(reply, Reply::ForeignAfterStart)
                     {
@@ -766,6 +961,32 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                     if matches!(reply, Reply::LockedClone) {
                         config["lock"] = serde_json::json!("clone");
                     }
+                    if deletion_active {
+                        let mut state = deletion_state.lock().unwrap();
+                        state.config_reads += 1;
+                        config["unused0"] = serde_json::json!("local-lvm:vm-401-disk-1");
+                        config["ide0"] = serde_json::json!("local:iso/debian.iso,media=cdrom");
+                        config["special-sections"] = serde_json::json!({"fleecing":{"fleecing-images":"local-lvm:vm-401-fleece"}});
+                        config["private"] = serde_json::json!("fixture-secret");
+                        if matches!(state.case, DeletionCase::OversizedScope) {
+                            config["private-large"] = serde_json::json!("x".repeat(512 * 1024));
+                        }
+                        if matches!(state.case, DeletionCase::Protected) {
+                            config["protection"] = serde_json::json!(1);
+                        }
+                        if matches!(state.case, DeletionCase::ConfigChanged)
+                            && state.config_reads >= 3
+                        {
+                            config["digest"] = serde_json::json!("8".repeat(40));
+                        }
+                        if matches!(state.case, DeletionCase::HostPath) {
+                            config["scsi0"] = serde_json::json!("/dev/private-path");
+                        }
+                        if matches!(state.case, DeletionCase::UnknownSpecial) {
+                            config["special-sections"] =
+                                serde_json::json!({"unknown":{"private":"fixture-secret"}});
+                        }
+                    }
                     serde_json::json!({"data":config})
                 } else if action == Action::Create
                     && path == "/api2/json/nodes/pve/qemu/401/pending"
@@ -774,7 +995,7 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                 } else if action == Action::Create
                     && path == "/api2/json/nodes/pve/qemu/401/status/current"
                 {
-                    serde_json::json!({"data":{"vmid":401,"qmpstatus":if matches!(reply,Reply::GuestPaused){"paused"}else if first_started.load(Ordering::SeqCst){"running"}else{"stopped"},"status":if matches!(reply,Reply::RunningClone)||(first_started.load(Ordering::SeqCst)&&!matches!(reply,Reply::StoppedAfterStart)){"running"}else{"stopped"}}})
+                    serde_json::json!({"data":{"vmid":401,"qmpstatus":if matches!(reply,Reply::GuestPaused){"paused"}else if first_started.load(Ordering::SeqCst){"running"}else{"stopped"},"status":if !stopped.load(Ordering::SeqCst) && (matches!(reply,Reply::RunningClone)||(first_started.load(Ordering::SeqCst)&&!matches!(reply,Reply::StoppedAfterStart))){"running"}else{"stopped"}}})
                 } else if path == format!("/api2/json/nodes/pve/{route}/201/config?current=1") {
                     serde_json::json!({"data":{"digest":if change.load(Ordering::SeqCst){"b".repeat(40)}else{"a".repeat(40)}}})
                 } else if path == format!("/api2/json/nodes/pve/{route}/201/status/current") {
@@ -876,6 +1097,7 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
         first_start_upid,
         network_reads,
         network_bad,
+        network_reply,
         probe_execs,
         probe_reads,
         package_installs,
@@ -900,6 +1122,13 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
         pending_resources,
         running,
         changed,
+        env_visible,
+        env_foreign,
+        env_stopped,
+        env_forbidden,
+        deletion_fixture,
+        delete_requests,
+        delete_upid,
         task,
         upid,
     }
@@ -3376,6 +3605,1212 @@ async fn packages_cancel_changed_config_restart_and_deadline_refuse_execution() 
 
 fn post_snapshot_value(op: &Operation) -> serde_json::Value {
     serde_json::to_value(op).unwrap()["postSnapshot"].clone()
+}
+
+fn workflow_value(op: &Operation) -> serde_json::Value {
+    serde_json::to_value(op).unwrap()["workflow"].clone()
+}
+
+async fn retained_environment(state: &DirectProxmox, f: &Fixture) -> (u64, Operation, String) {
+    let (id, op, flow, hash) = workflow_review(state, f).await;
+    assert!(state.list_environments().unwrap().is_empty());
+    state
+        .approve_workflow(id, &op.id, &flow, &hash, true, true)
+        .unwrap();
+    let saved = workflow_to_stop(state, id, &op, &flow).await;
+    assert_eq!(saved.phase, Phase::Provisioned);
+    let instance = saved.creation.as_ref().unwrap().instance_id.clone();
+    (id, saved, instance)
+}
+
+fn deletion_case(f: &Fixture, case: DeletionCase) {
+    *f.deletion_fixture.lock().unwrap() = DeletionFixture {
+        active: true,
+        case,
+        ..Default::default()
+    };
+}
+
+async fn deletion_execution_review(
+    state: &DirectProxmox,
+    f: &Fixture,
+) -> (u64, Operation, String, deletion::execution::Consent) {
+    let (id, op, instance) = retained_environment(state, f).await;
+    f.env_stopped.store(true, Ordering::SeqCst);
+    deletion_case(f, DeletionCase::Normal);
+    let row =
+        serde_json::to_value(state.prepare_deletion_review(id, &instance).await.unwrap()).unwrap();
+    let consent = deletion::execution::Consent {
+        review_id: row["deletion"]["id"].as_str().unwrap().into(),
+        typed_vmid: 401,
+        confirmed: true,
+        data_loss_accepted: true,
+        external_race_accepted: true,
+    };
+    (id, op, instance, consent)
+}
+fn local_start_intent(op: &Operation) -> Operation {
+    let mut pending = op.clone();
+    pending.id = uuid::Uuid::new_v4().to_string();
+    pending.action = Action::Start;
+    pending.phase = Phase::Review;
+    pending.upid = None;
+    pending.creation = None;
+    pending.creation_confirmed = false;
+    pending.resources = None;
+    pending.disk = None;
+    pending.cloud_init = None;
+    pending.first_start = None;
+    pending.packages = None;
+    pending.post_snapshot = None;
+    pending.provisioned = None;
+    pending.workflow = None;
+    pending.created_at = now();
+    pending.expires_at = now() + 120;
+    pending
+}
+#[tokio::test]
+async fn retained_deletion_executes_once_restarts_and_retires_only_after_independent_absence() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, instance, consent) = deletion_execution_review(&state, &f).await;
+    let before = serde_json::to_value(state.list_environments().unwrap()).unwrap()[0].clone();
+    let (a, b) = tokio::join!(
+        state.confirm_retained_deletion(id, &instance, consent.clone()),
+        state.confirm_retained_deletion(id, &instance, consent.clone())
+    );
+    assert!(a.is_ok() || b.is_ok());
+    assert_eq!(f.delete_requests.load(Ordering::SeqCst), 1);
+    assert!(state.save_review(local_start_intent(&op)).is_err());
+    assert!(state.prepare_environment_ssh(id, &instance).await.is_err());
+    assert!(state.prepare_deletion_review(id, &instance).await.is_err());
+    let running =
+        serde_json::to_value(state.read_retained_deletion(id, &instance).await.unwrap()).unwrap();
+    assert_eq!(running["deletionAttempt"]["phase"], "running");
+    state.clear_history(id, true).unwrap();
+    drop(state);
+    let state = DirectProxmox::with_journal(path.clone());
+    let id = connect(&state, &f).await;
+    let completed =
+        serde_json::to_value(state.read_retained_deletion(id, &instance).await.unwrap()).unwrap();
+    assert_eq!(completed["deletionAttempt"]["phase"], "deleted");
+    assert!(completed["deletionAttempt"]["retiredAt"].as_u64().unwrap() > 0);
+    assert_eq!(completed["canonicalYaml"], before["canonicalYaml"]);
+    assert_eq!(completed["provisioned"], before["provisioned"]);
+    assert_eq!(
+        serde_json::to_value(
+            state
+                .confirm_retained_deletion(id, &instance, consent)
+                .await
+                .unwrap()
+        )
+        .unwrap()["deletionAttempt"]["phase"],
+        "deleted"
+    );
+    assert_eq!(f.delete_requests.load(Ordering::SeqCst), 1);
+    assert!(state.save_review(local_start_intent(&op)).is_ok());
+    drop(state);
+    let offline = DirectProxmox::with_journal(path);
+    assert_eq!(
+        serde_json::to_value(offline.list_environments().unwrap()).unwrap()[0]["deletionAttempt"]
+            ["phase"],
+        "deleted"
+    );
+}
+#[tokio::test]
+async fn retained_deletion_lost_or_wrong_task_requires_scoped_attachment_without_replay() {
+    for wrong in [false, true] {
+        let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, _, instance, consent) = deletion_execution_review(&state, &f).await;
+        {
+            let mut mode = f.deletion_fixture.lock().unwrap();
+            mode.lost_reply = !wrong;
+            mode.wrong_task = wrong;
+        }
+        let unknown = serde_json::to_value(
+            state
+                .confirm_retained_deletion(id, &instance, consent.clone())
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(unknown["deletionAttempt"]["phase"], "uncertain");
+        assert!(unknown["deletionAttempt"]["upid"].is_null());
+        let attempt = unknown["deletionAttempt"]["id"].as_str().unwrap();
+        state
+            .confirm_retained_deletion(id, &instance, consent)
+            .await
+            .unwrap();
+        assert!(state
+            .attach_retained_deletion(id, &instance, attempt, f.delete_upid.clone(), false)
+            .await
+            .is_err());
+        assert!(state
+            .attach_retained_deletion(
+                id,
+                &instance,
+                attempt,
+                f.delete_upid.replace(":401:", ":777:"),
+                true
+            )
+            .await
+            .is_err());
+        let mut fields: Vec<_> = f.delete_upid.split(':').map(str::to_string).collect();
+        fields[4] = format!("{:08X}", now() + 1000);
+        assert!(state
+            .attach_retained_deletion(id, &instance, attempt, fields.join(":"), true)
+            .await
+            .is_err());
+        state
+            .attach_retained_deletion(id, &instance, attempt, f.delete_upid.clone(), true)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(state.read_retained_deletion(id, &instance).await.unwrap())
+                .unwrap()["deletionAttempt"]["phase"],
+            "deleted"
+        );
+        assert_eq!(f.delete_requests.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn retained_deletion_task_ok_does_not_hide_volumes_ownership_changes_or_absence_failures() {
+    for case in 0..4 {
+        let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, _, instance, consent) = deletion_execution_review(&state, &f).await;
+        state
+            .confirm_retained_deletion(id, &instance, consent)
+            .await
+            .unwrap();
+        {
+            let mut mode = f.deletion_fixture.lock().unwrap();
+            match case {
+                0 => mode.remaining_volume = true,
+                1 => mode.missing_preserved = true,
+                2 => mode.denied_visibility = true,
+                _ => mode.refused_absence = true,
+            }
+        }
+        state.read_retained_deletion(id, &instance).await.unwrap();
+        let unknown =
+            serde_json::to_value(state.read_retained_deletion(id, &instance).await.unwrap())
+                .unwrap();
+        assert_eq!(unknown["deletionAttempt"]["phase"], "uncertain");
+        assert!(unknown["deletionAttempt"]["retiredAt"].is_null());
+        {
+            let mut mode = f.deletion_fixture.lock().unwrap();
+            mode.remaining_volume = false;
+            mode.missing_preserved = false;
+            mode.denied_visibility = false;
+            mode.refused_absence = false;
+        }
+        let deleted =
+            serde_json::to_value(state.read_retained_deletion(id, &instance).await.unwrap())
+                .unwrap();
+        assert_eq!(deleted["deletionAttempt"]["phase"], "deleted");
+        assert_eq!(f.delete_requests.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn retained_deletion_refuses_missing_consent_permissions_expired_or_changed_scope_before_dispatch(
+) {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, _, instance, consent) = deletion_execution_review(&state, &f).await;
+    for kind in 0..4 {
+        let mut invalid = consent.clone();
+        match kind {
+            0 => invalid.confirmed = false,
+            1 => invalid.data_loss_accepted = false,
+            2 => invalid.external_race_accepted = false,
+            _ => invalid.typed_vmid = 999,
+        }
+        assert!(state
+            .confirm_retained_deletion(id, &instance, invalid)
+            .await
+            .is_err());
+    }
+    f.deletion_fixture.lock().unwrap().denied_mutation = true;
+    assert!(state
+        .confirm_retained_deletion(id, &instance, consent.clone())
+        .await
+        .is_err());
+    {
+        let mut mode = f.deletion_fixture.lock().unwrap();
+        mode.denied_mutation = false;
+        mode.denied_visibility = true;
+    }
+    assert!(state
+        .confirm_retained_deletion(id, &instance, consent.clone())
+        .await
+        .is_err());
+    f.deletion_fixture.lock().unwrap().denied_visibility = false;
+    f.changed.store(true, Ordering::SeqCst);
+    assert!(state
+        .confirm_retained_deletion(id, &instance, consent.clone())
+        .await
+        .is_err());
+    f.changed.store(false, Ordering::SeqCst);
+    state
+        .journal
+        .access(|saved| {
+            let record = &mut saved.environments[0];
+            let mut review = serde_json::to_value(record.deletion.as_ref().unwrap()).unwrap();
+            review["observedAt"] = serde_json::json!(now() - 121);
+            review["expiresAt"] = serde_json::json!(now() - 1);
+            record.deletion = Some(serde_json::from_value(review).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    assert!(state
+        .confirm_retained_deletion(id, &instance, consent)
+        .await
+        .is_err());
+    assert_eq!(f.delete_requests.load(Ordering::SeqCst), 0);
+    assert!(
+        serde_json::to_value(state.list_environments().unwrap()).unwrap()[0]["deletionAttempt"]
+            .is_null()
+    );
+}
+#[tokio::test]
+async fn retained_deletion_interrupted_marker_and_failed_task_never_retry_or_erase_definition() {
+    for interrupted in [true, false] {
+        let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("actions");
+        let state = DirectProxmox::with_journal(path.clone());
+        let (id, _, instance, consent) = deletion_execution_review(&state, &f).await;
+        if interrupted {
+            state.journal.access(|saved|{let record=&mut saved.environments[0];record.deletion_attempt=Some(serde_json::from_value(serde_json::json!({"id":uuid::Uuid::new_v4().to_string(),"review":record.deletion,"consent":consent,"phase":"submitting","submittedAt":now(),"upid":null,"retiredAt":null,"check":null,"note":"Interrupted before request"})).unwrap());Ok(())}).unwrap();
+        } else {
+            f.deletion_fixture.lock().unwrap().failed_task = true;
+            state
+                .confirm_retained_deletion(id, &instance, consent.clone())
+                .await
+                .unwrap();
+        }
+        drop(state);
+        let state = DirectProxmox::with_journal(path.clone());
+        let id = connect(&state, &f).await;
+        state
+            .confirm_retained_deletion(id, &instance, consent)
+            .await
+            .unwrap();
+        state.read_retained_deletion(id, &instance).await.unwrap();
+        let saved =
+            serde_json::to_value(state.read_retained_deletion(id, &instance).await.unwrap())
+                .unwrap();
+        assert_eq!(
+            saved["deletionAttempt"]["phase"],
+            if interrupted { "uncertain" } else { "failed" }
+        );
+        assert!(saved["canonicalYaml"]
+            .as_str()
+            .unwrap()
+            .contains("kernel-lab"));
+        assert!(!fs::read_to_string(path.join("journal.json"))
+            .unwrap()
+            .contains("fixture-secret"));
+        assert_eq!(
+            f.delete_requests.load(Ordering::SeqCst),
+            usize::from(!interrupted)
+        );
+    }
+}
+#[tokio::test]
+async fn deletion_review_is_get_only_complete_scope_and_survives_history_clear_schema_two_and_restart(
+) {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, _, instance) = retained_environment(&state, &f).await;
+    f.env_stopped.store(true, Ordering::SeqCst);
+    deletion_case(&f, DeletionCase::Normal);
+    let before = serde_json::to_value(state.list_environments().unwrap()).unwrap()[0].clone();
+    let reviewed =
+        serde_json::to_value(state.prepare_deletion_review(id, &instance).await.unwrap()).unwrap();
+    let review = &reviewed["deletion"];
+    let scope = &review["scope"];
+    assert_eq!(review["executionEnabled"], false);
+    assert_eq!(scope["volumes"].as_array().unwrap().len(), 5);
+    assert_eq!(scope["snapshots"], serde_json::json!(["before-work"]));
+    assert_eq!(
+        scope["preservedMedia"],
+        serde_json::json!(["local:iso/debian.iso"])
+    );
+    assert!(scope["preservedOwnedVolumes"]
+        .as_array()
+        .unwrap()
+        .contains(&serde_json::json!("local-lvm:vm-401-disk-orphan")));
+    assert!(scope["volumes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|v| v["ownerVerified"] == true));
+    assert!(scope["volumes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v["effect"] == "fleecing_cleanup"));
+    assert_eq!(scope["effects"]["purgeJobs"], false);
+    assert_eq!(scope["effects"]["destroyUnreferencedDisks"], false);
+    assert_eq!(scope["fingerprint"].as_str().unwrap().len(), 64);
+    assert_eq!(reviewed["canonicalYaml"], before["canonicalYaml"]);
+    assert_eq!(reviewed["provisioned"], before["provisioned"]);
+    assert!(!serde_json::to_string(&reviewed)
+        .unwrap()
+        .contains("fixture-secret"));
+    let second =
+        serde_json::to_value(state.prepare_deletion_review(id, &instance).await.unwrap()).unwrap();
+    assert_eq!(second["deletion"]["scope"], *scope);
+    state.clear_history(id, true).unwrap();
+    drop(state);
+    let offline = DirectProxmox::with_journal(path.clone());
+    assert_eq!(
+        serde_json::to_value(offline.list_environments().unwrap()).unwrap()[0]["deletion"]["scope"],
+        *scope
+    );
+    // Schema 2 completed records without review fields migrate to 3 without loss.
+    let file = path.join("journal.json");
+    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    old["schema"] = serde_json::json!(2);
+    old["environments"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("deletion");
+    fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
+    let rows = serde_json::to_value(offline.list_environments().unwrap()).unwrap();
+    assert_eq!(rows[0]["provisioned"], before["provisioned"]);
+    assert!(rows[0]["deletion"].is_null());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&fs::read(&file).unwrap()).unwrap()["schema"],
+        4
+    );
+    assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+    assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn deletion_review_refuses_unsafe_or_unstable_scopes_and_invalidates_old_review() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, _, instance) = retained_environment(&state, &f).await;
+    f.env_stopped.store(true, Ordering::SeqCst);
+    for case in [
+        DeletionCase::Protected,
+        DeletionCase::MissingOwner,
+        DeletionCase::ForeignOwner,
+        DeletionCase::DuplicateInventory,
+        DeletionCase::OversizedInventory,
+        DeletionCase::Ha,
+        DeletionCase::Replication,
+        DeletionCase::MissingAudit,
+        DeletionCase::RevokedAudit,
+        DeletionCase::ManagementChanged,
+        DeletionCase::ConfigChanged,
+        DeletionCase::SnapshotOnlyDisk,
+        DeletionCase::SnapshotForeign,
+        DeletionCase::SnapshotIncomplete,
+        DeletionCase::HostPath,
+        DeletionCase::UnknownSpecial,
+        DeletionCase::OversizedScope,
+    ] {
+        deletion_case(&f, DeletionCase::Normal);
+        state.prepare_deletion_review(id, &instance).await.unwrap();
+        deletion_case(&f, case);
+        let error = state
+            .prepare_deletion_review(id, &instance)
+            .await
+            .err()
+            .expect("unsafe review succeeded");
+        assert!(!error.contains("fixture-secret") && !error.contains("/dev/private-path"));
+        let rows = serde_json::to_value(state.list_environments().unwrap()).unwrap();
+        assert!(rows[0]["deletion"].is_null());
+    }
+    deletion_case(&f, DeletionCase::Normal);
+    f.env_stopped.store(false, Ordering::SeqCst);
+    assert!(state.prepare_deletion_review(id, &instance).await.is_err());
+    f.env_stopped.store(true, Ordering::SeqCst);
+    f.env_foreign.store(true, Ordering::SeqCst);
+    assert!(state.prepare_deletion_review(id, &instance).await.is_err());
+    f.env_foreign.store(false, Ordering::SeqCst);
+    f.pending_resources.store(true, Ordering::SeqCst);
+    assert!(state.prepare_deletion_review(id, &instance).await.is_err());
+    f.pending_resources.store(false, Ordering::SeqCst);
+    f.env_forbidden.store(true, Ordering::SeqCst);
+    assert!(state.prepare_deletion_review(id, &instance).await.is_err());
+    assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+    assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn deletion_review_rejects_conflicting_local_actions_and_cross_server_or_instance_selectors()
+{
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op, instance) = retained_environment(&state, &f).await;
+    f.env_stopped.store(true, Ordering::SeqCst);
+    deletion_case(&f, DeletionCase::Normal);
+    let mut pending = op.clone();
+    pending.id = uuid::Uuid::new_v4().to_string();
+    pending.action = Action::Start;
+    pending.phase = Phase::Review;
+    pending.upid = None;
+    pending.creation = None;
+    pending.creation_confirmed = false;
+    pending.resources = None;
+    pending.disk = None;
+    pending.cloud_init = None;
+    pending.first_start = None;
+    pending.packages = None;
+    pending.post_snapshot = None;
+    pending.provisioned = None;
+    pending.workflow = None;
+    pending.created_at = now();
+    pending.expires_at = now() + 120;
+    state.save_review(pending).unwrap();
+    assert!(state.prepare_deletion_review(id, &instance).await.is_err());
+    assert_eq!(f.deletion_fixture.lock().unwrap().config_reads, 0);
+    let other = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let other_id = connect(&state, &other).await;
+    assert!(state
+        .prepare_deletion_review(other_id, &instance)
+        .await
+        .is_err());
+    assert!(state
+        .prepare_deletion_review(other_id, &uuid::Uuid::new_v4().simple().to_string())
+        .await
+        .is_err());
+    assert_eq!(other.posts.load(Ordering::SeqCst), 0);
+}
+#[tokio::test]
+async fn deletion_review_persisted_execution_flag_and_scope_cannot_be_widened() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, _, instance) = retained_environment(&state, &f).await;
+    f.env_stopped.store(true, Ordering::SeqCst);
+    deletion_case(&f, DeletionCase::Normal);
+    state.prepare_deletion_review(id, &instance).await.unwrap();
+    let original = fs::read(path.join("journal.json")).unwrap();
+    for field in ["executionEnabled", "purgeJobs", "destroyUnreferencedDisks"] {
+        let result = state.journal.access(|saved| {
+            let record = &mut saved.environments[0];
+            let mut review = serde_json::to_value(record.deletion.as_ref().unwrap()).unwrap();
+            if field == "executionEnabled" {
+                review[field] = serde_json::json!(true);
+            } else {
+                review["scope"]["effects"][field] = serde_json::json!(true);
+            }
+            record.deletion = Some(serde_json::from_value(review).unwrap());
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(path.join("journal.json")).unwrap(), original);
+    }
+}
+#[tokio::test]
+async fn environment_registry_survives_history_clear_restart_and_later_address_failure() {
+    for reply in [Reply::Accepted, Reply::RequestedPostSnapshot] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("actions");
+        let state = DirectProxmox::with_journal(path.clone());
+        let (id, op, instance) = retained_environment(&state, &f).await;
+        // A later mutable address read must not conflict with immutable capture.
+        state.read_guest_network(id, &op.id).await.unwrap();
+        f.network_bad.store(true, Ordering::SeqCst);
+        state.read_guest_network(id, &op.id).await.unwrap();
+        f.network_bad.store(false, Ordering::SeqCst);
+        let before = serde_json::to_value(state.list_environments().unwrap()).unwrap();
+        assert_eq!(before[0]["instanceId"], instance);
+        assert_eq!(before[0]["provisioned"]["network"]["ipv4"], "192.0.2.41");
+        assert!(before[0]["canonicalYaml"]
+            .as_str()
+            .unwrap()
+            .contains("kernel-lab"));
+        assert!(before[0].get("source").is_none());
+        assert!(state.clear_history(id, false).is_err());
+        state.clear_history(id, true).unwrap();
+        assert!(state.journal.read(&op.endpoint, &op.id).is_err());
+        assert_eq!(
+            serde_json::to_value(state.list_environments().unwrap()).unwrap(),
+            before
+        );
+        let target =
+            serde_json::to_value(state.prepare_environment_ssh(id, &instance).await.unwrap())
+                .unwrap();
+        assert_eq!(target["target"]["host"], "192.0.2.41");
+        assert_eq!(target["target"]["username"], "debian");
+        assert!(target["target"].get("fingerprint").is_none());
+        drop(state);
+        let offline = DirectProxmox::with_journal(path);
+        assert_eq!(
+            serde_json::to_value(offline.list_environments().unwrap()).unwrap(),
+            before
+        );
+        assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn environment_registry_migrates_schema_one_before_clearing_operations_and_refuses_corruption(
+) {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let file = path.join("journal.json");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (_, op, _) = retained_environment(&state, &f).await;
+    drop(state);
+    let mut legacy: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    legacy["schema"] = serde_json::json!(1);
+    legacy.as_object_mut().unwrap().remove("environments");
+    fs::write(&file, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    state.clear_history(id, true).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["schema"], 4);
+    assert_eq!(saved["operations"], serde_json::json!([]));
+    assert_eq!(saved["environments"].as_array().unwrap().len(), 1);
+    assert_eq!(saved["environments"][0]["source"]["id"], op.id);
+    assert!(saved["environments"][0]["source"].get("workflow").is_none());
+    let mut damaged = saved.clone();
+    damaged["environments"][0]["source"]["creation"]["canonicalYaml"] = serde_json::json!("broken");
+    let bytes = serde_json::to_vec(&damaged).unwrap();
+    fs::write(&file, &bytes).unwrap();
+    assert!(state.list_environments().is_err());
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    damaged = saved;
+    damaged["schema"] = serde_json::json!(99);
+    let bytes = serde_json::to_vec(&damaged).unwrap();
+    fs::write(&file, &bytes).unwrap();
+    assert!(state.list_environments().is_err());
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+}
+#[tokio::test]
+async fn environment_registry_observes_identity_not_vmid_and_keeps_failures_separate_from_proof() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, _, instance) = retained_environment(&state, &f).await;
+    state.clear_history(id, true).unwrap();
+    let original =
+        serde_json::to_value(state.list_environments().unwrap()).unwrap()[0]["provisioned"].clone();
+    let observed = serde_json::to_value(
+        state
+            .observe_retained_environment(id, &instance)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(observed["observation"]["kind"], "owned");
+    assert_eq!(observed["observation"]["power"], "running");
+    assert_eq!(observed["observation"]["configurationChanged"], false);
+    f.changed.store(true, Ordering::SeqCst);
+    let changed = serde_json::to_value(
+        state
+            .observe_retained_environment(id, &instance)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(changed["observation"]["configurationChanged"], true);
+    assert!(state.prepare_environment_ssh(id, &instance).await.is_err());
+    f.changed.store(false, Ordering::SeqCst);
+    f.env_stopped.store(true, Ordering::SeqCst);
+    let stopped = serde_json::to_value(
+        state
+            .observe_retained_environment(id, &instance)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(stopped["observation"]["power"], "stopped");
+    assert!(state.prepare_environment_ssh(id, &instance).await.is_err());
+    f.env_stopped.store(false, Ordering::SeqCst);
+    f.env_foreign.store(true, Ordering::SeqCst);
+    let foreign = serde_json::to_value(
+        state
+            .observe_retained_environment(id, &instance)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(foreign["observation"]["kind"], "identity_mismatch");
+    assert!(foreign["observation"]["power"].is_null());
+    assert!(state.prepare_environment_ssh(id, &instance).await.is_err());
+    f.env_foreign.store(false, Ordering::SeqCst);
+    f.env_visible.store(false, Ordering::SeqCst);
+    let missing = serde_json::to_value(
+        state
+            .observe_retained_environment(id, &instance)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(missing["observation"]["kind"], "not_visible");
+    f.env_visible.store(true, Ordering::SeqCst);
+    f.env_forbidden.store(true, Ordering::SeqCst);
+    let failed = serde_json::to_value(
+        state
+            .observe_retained_environment(id, &instance)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(failed["observation"]["kind"], "unavailable");
+    assert!(failed["observation"]["power"].is_null());
+    assert_eq!(failed["provisioned"], original);
+    assert!(!fs::read_to_string(path.join("journal.json"))
+        .unwrap()
+        .contains("fixture-secret"));
+    assert!(state
+        .observe_retained_environment(id, &uuid::Uuid::new_v4().simple().to_string())
+        .await
+        .is_err());
+    assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+    assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn environment_registry_conflicts_and_wrong_server_do_not_replace_retained_identity() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (_, op, instance) = retained_environment(&state, &f).await;
+    let bytes = fs::read(path.join("journal.json")).unwrap();
+    let mut conflicting = op.clone();
+    conflicting.id = uuid::Uuid::new_v4().to_string();
+    assert!(conflicting.validate());
+    assert!(state
+        .journal
+        .edit(|ops| {
+            ops.push(conflicting);
+            Ok(())
+        })
+        .is_err());
+    assert_eq!(fs::read(path.join("journal.json")).unwrap(), bytes);
+    let other = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let other_id = connect(&state, &other).await;
+    assert!(state
+        .observe_retained_environment(other_id, &instance)
+        .await
+        .is_err());
+    assert!(state
+        .prepare_environment_ssh(other_id, &instance)
+        .await
+        .is_err());
+    assert_eq!(state.list_environments().unwrap().len(), 1);
+    assert_eq!(other.posts.load(Ordering::SeqCst), 0);
+}
+async fn workflow_review(state: &DirectProxmox, f: &Fixture) -> (u64, Operation, String, String) {
+    let id = connect(state, f).await;
+    let op = prepare_clone_packages(state, id, f.empty_packages, f.post_snapshot_requested).await;
+    let op = state.prepare_workflow(id, &op.id).unwrap();
+    let flow = workflow_value(&op);
+    (
+        id,
+        op,
+        flow["id"].as_str().unwrap().into(),
+        flow["effectsHash"].as_str().unwrap().into(),
+    )
+}
+async fn workflow_to_stop(state: &DirectProxmox, id: u64, op: &Operation, flow: &str) -> Operation {
+    let mut op = op.clone();
+    for _ in 0..150 {
+        op = state.advance_workflow(id, &op.id, flow).await.unwrap();
+        if workflow_value(&op)["phase"] != "active" {
+            return op;
+        }
+    }
+    panic!("workflow did not stop: {}", workflow_value(&op));
+}
+#[tokio::test]
+async fn workflow_full_approval_drives_all_stages_once_with_optional_snapshot_and_packages() {
+    for reply in [
+        Reply::Accepted,
+        Reply::RequestedPostSnapshot,
+        Reply::EmptyPackages,
+    ] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op, flow, hash) = workflow_review(&state, &f).await;
+        assert_eq!(f.posts.load(Ordering::SeqCst), 0);
+        assert_eq!(workflow_value(&op)["effects"]["target"]["vmid"], 401);
+        assert_eq!(workflow_value(&op)["effects"]["cpu"], 4);
+        assert_eq!(workflow_value(&op)["effects"]["memoryMiB"], 8192);
+        assert_eq!(workflow_value(&op)["effects"]["diskGiB"], 40);
+        assert_eq!(workflow_value(&op)["effects"]["maxCloudInitChecks"], 30);
+        let mut forged = serde_json::to_value(&op).unwrap();
+        forged["workflow"]["effects"]["cpu"] = serde_json::json!(99);
+        assert!(!serde_json::from_value::<Operation>(forged)
+            .unwrap()
+            .validate());
+        assert!(state
+            .approve_workflow(id, &op.id, &flow, &hash, false, true)
+            .is_err());
+        assert!(state
+            .approve_workflow(id, &op.id, &flow, &hash, true, false)
+            .is_err());
+        assert!(state
+            .approve_workflow(id, &op.id, &flow, "wrong", true, true)
+            .is_err());
+        assert_eq!(
+            workflow_value(&state.advance_workflow(id, &op.id, &flow).await.unwrap())["phase"],
+            "review"
+        );
+        assert_eq!(f.posts.load(Ordering::SeqCst), 0);
+        state
+            .approve_workflow(id, &op.id, &flow, &hash, true, true)
+            .unwrap();
+        let (a, b) = tokio::join!(
+            state.advance_workflow(id, &op.id, &flow),
+            state.advance_workflow(id, &op.id, &flow)
+        );
+        assert!(a.is_ok() || b.is_ok());
+        assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+        let completed = workflow_to_stop(&state, id, &op, &flow).await;
+        assert_eq!(
+            completed.phase,
+            Phase::Provisioned,
+            "{}",
+            workflow_value(&completed)
+        );
+        assert_eq!(workflow_value(&completed)["phase"], "complete");
+        assert!(completed.validate());
+        assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.resource_puts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.resize_puts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.cloud_puts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.regeneration_puts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.probe_execs.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            f.package_installs.load(Ordering::SeqCst),
+            usize::from(!f.empty_packages)
+        );
+        assert_eq!(
+            f.package_verifications.load(Ordering::SeqCst),
+            usize::from(!f.empty_packages)
+        );
+        assert_eq!(
+            f.post_snapshot_posts.load(Ordering::SeqCst),
+            usize::from(f.post_snapshot_requested)
+        );
+        state.advance_workflow(id, &op.id, &flow).await.unwrap();
+        assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn workflow_pauses_on_restart_reconnect_and_expiry_then_resumes_without_cloning_again() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, flow, hash) = workflow_review(&state, &f).await;
+    state
+        .approve_workflow(id, &op.id, &flow, &hash, true, true)
+        .unwrap();
+    state.advance_workflow(id, &op.id, &flow).await.unwrap();
+    assert!(state.pause_workflow(id, &op.id, "wrong-workflow").is_err());
+    state.pause_workflow(id, &op.id, &flow).unwrap();
+    assert_eq!(
+        workflow_value(&state.advance_workflow(id, &op.id, &flow).await.unwrap())["phase"],
+        "paused"
+    );
+    assert_eq!(f.resource_puts.load(Ordering::SeqCst), 0);
+    state.read_action(id, &op.id).await.unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    let review = state.prepare_workflow(id, &op.id).unwrap();
+    let flow = workflow_value(&review)["id"].as_str().unwrap().to_string();
+    state
+        .approve_workflow(id, &op.id, &flow, &hash, true, true)
+        .unwrap();
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        workflow_value(&state.advance_workflow(id, &op.id, &flow).await.unwrap())["phase"],
+        "paused"
+    );
+    assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+    let review = state.prepare_workflow(id, &op.id).unwrap();
+    let flow = workflow_value(&review)["id"].as_str().unwrap().to_string();
+    state
+        .approve_workflow(id, &op.id, &flow, &hash, true, true)
+        .unwrap();
+    let new_connection = connect(&state, &f).await;
+    assert_eq!(
+        workflow_value(
+            &state
+                .advance_workflow(new_connection, &op.id, &flow)
+                .await
+                .unwrap()
+        )["phase"],
+        "paused"
+    );
+    let id = new_connection;
+    let review = state.prepare_workflow(id, &op.id).unwrap();
+    let flow = workflow_value(&review)["id"].as_str().unwrap().to_string();
+    state
+        .approve_workflow(id, &op.id, &flow, &hash, true, true)
+        .unwrap();
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|o| o.id == op.id).unwrap();
+            let mut value = workflow_value(saved);
+            value["runDeadline"] = serde_json::json!(now() - 1);
+            saved.workflow = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        workflow_value(&state.advance_workflow(id, &op.id, &flow).await.unwrap())["phase"],
+        "paused"
+    );
+    let review = state.prepare_workflow(id, &op.id).unwrap();
+    let flow = workflow_value(&review)["id"].as_str().unwrap().to_string();
+    state
+        .approve_workflow(id, &op.id, &flow, &hash, true, true)
+        .unwrap();
+    assert_eq!(
+        workflow_to_stop(&state, id, &op, &flow).await.phase,
+        Phase::Provisioned
+    );
+    assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn workflow_uncertain_mutations_stop_without_replay_or_skipping_stages() {
+    for reply in [
+        Reply::Lost,
+        Reply::LostRegeneration,
+        Reply::LostFirstStart,
+        Reply::LostPackageInstall,
+        Reply::LostPackageVerify,
+        Reply::LostPostSnapshot,
+    ] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op, flow, hash) = workflow_review(&state, &f).await;
+        state
+            .approve_workflow(id, &op.id, &flow, &hash, true, true)
+            .unwrap();
+        let stopped = workflow_to_stop(&state, id, &op, &flow).await;
+        assert_eq!(workflow_value(&stopped)["phase"], "blocked");
+        assert_ne!(stopped.phase, Phase::Provisioned);
+        assert!(state.prepare_workflow(id, &op.id).is_err());
+        state.advance_workflow(id, &op.id, &flow).await.unwrap();
+        assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+        assert!(f.regeneration_puts.load(Ordering::SeqCst) <= 1);
+        assert!(f.first_start_posts.load(Ordering::SeqCst) <= 1);
+        assert!(f.package_installs.load(Ordering::SeqCst) <= 1);
+        assert!(f.package_verifications.load(Ordering::SeqCst) <= 1);
+        assert!(f.post_snapshot_posts.load(Ordering::SeqCst) <= 1);
+    }
+}
+
+#[tokio::test]
+async fn workflow_cloud_init_rechecks_are_bounded_and_network_wait_sends_no_process() {
+    for waiting_report in [true, false] {
+        let f = fixture(
+            if waiting_report {
+                Reply::WaitingCloudProbe
+            } else {
+                Reply::Accepted
+            },
+            MachineKind::Qemu,
+            Action::Create,
+        )
+        .await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op, flow, hash) = workflow_review(&state, &f).await;
+        state
+            .approve_workflow(id, &op.id, &flow, &hash, true, true)
+            .unwrap();
+        if waiting_report {
+            let stopped = workflow_to_stop(&state, id, &op, &flow).await;
+            assert_eq!(workflow_value(&stopped)["phase"], "blocked");
+            assert_eq!(f.probe_execs.load(Ordering::SeqCst), 30);
+        } else {
+            for _ in 0..50 {
+                let saved = state.advance_workflow(id, &op.id, &flow).await.unwrap();
+                if workflow_value(&saved)["step"] == "prepare_cloud_check" {
+                    break;
+                }
+            }
+            f.network_bad.store(true, Ordering::SeqCst);
+            let saved = state.advance_workflow(id, &op.id, &flow).await.unwrap();
+            assert_eq!(workflow_value(&saved)["phase"], "active");
+            assert_eq!(workflow_value(&saved)["step"], "prepare_cloud_check");
+            assert_eq!(f.probe_execs.load(Ordering::SeqCst), 0);
+            state
+                .journal
+                .edit(|ops| {
+                    let saved = ops.iter_mut().find(|o| o.id == op.id).unwrap();
+                    let mut value = workflow_value(saved);
+                    value["guestDeadline"] = serde_json::json!(now() - 1);
+                    saved.workflow = Some(serde_json::from_value(value).unwrap());
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(
+                workflow_value(&state.advance_workflow(id, &op.id, &flow).await.unwrap())["phase"],
+                "blocked"
+            );
+            assert_eq!(f.probe_execs.load(Ordering::SeqCst), 0);
+        }
+        assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.package_installs.load(Ordering::SeqCst), 0);
+    }
+}
+#[tokio::test]
+async fn workflow_interrupted_dispatch_claim_recovers_paused_and_never_resends_clone() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, flow, hash) = workflow_review(&state, &f).await;
+    state
+        .approve_workflow(id, &op.id, &flow, &hash, true, true)
+        .unwrap();
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|o| o.id == op.id).unwrap();
+            saved.phase = Phase::Submitting;
+            saved.creation_confirmed = true;
+            let mut value = workflow_value(saved);
+            value["busy"] = serde_json::json!(uuid::Uuid::new_v4().to_string());
+            saved.workflow = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    let saved = state.advance_workflow(id, &op.id, &flow).await.unwrap();
+    assert_eq!(saved.phase, Phase::Uncertain);
+    assert_eq!(workflow_value(&saved)["phase"], "paused");
+    assert!(workflow_value(&saved)["busy"].is_null());
+    assert!(state.prepare_workflow(id, &op.id).is_err());
+    assert_eq!(f.posts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn workflow_expired_review_and_changed_connection_cannot_grant_execution() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op, flow, hash) = workflow_review(&state, &f).await;
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|o| o.id == op.id).unwrap();
+            let mut value = workflow_value(saved);
+            value["reviewExpiresAt"] = serde_json::json!(now() - 1);
+            saved.workflow = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    let saved = state
+        .approve_workflow(id, &op.id, &flow, &hash, true, true)
+        .unwrap();
+    assert_eq!(workflow_value(&saved)["phase"], "paused");
+    let review = state.prepare_workflow(id, &op.id).unwrap();
+    let flow = workflow_value(&review)["id"].as_str().unwrap().to_string();
+    let new_id = connect(&state, &f).await;
+    let saved = state
+        .approve_workflow(new_id, &op.id, &flow, &hash, true, true)
+        .unwrap();
+    assert_eq!(workflow_value(&saved)["phase"], "paused");
+    state.advance_workflow(new_id, &op.id, &flow).await.unwrap();
+    assert_eq!(f.posts.load(Ordering::SeqCst), 0);
+    assert_eq!(f.resource_puts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn provisioned_requires_final_gate_retains_identity_and_recovers_without_replay() {
+    for reply in [
+        Reply::Accepted,
+        Reply::RequestedPostSnapshot,
+        Reply::EmptyPackages,
+    ] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("actions");
+        let state = DirectProxmox::with_journal(path.clone());
+        let (id, op) = if f.empty_packages {
+            let (id, op, stage) = package_review(&state, &f).await;
+            (
+                id,
+                state
+                    .confirm_packages(id, &op.id, &stage, true, false)
+                    .await
+                    .unwrap(),
+            )
+        } else {
+            packages_verified(&state, &f).await
+        };
+        let previous_network_reads = f.network_reads.load(Ordering::SeqCst);
+        assert!(state.finish_provisioning(id, &op.id).await.is_err());
+        assert_eq!(
+            f.network_reads.load(Ordering::SeqCst),
+            previous_network_reads
+        );
+        let review = state.prepare_post_snapshot(id, &op.id).await.unwrap();
+        if f.post_snapshot_requested {
+            assert!(state.finish_provisioning(id, &op.id).await.is_err());
+            let stage = post_snapshot_value(&review)["id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            state
+                .confirm_post_snapshot(id, &op.id, &stage, true)
+                .await
+                .unwrap();
+            assert!(state.finish_provisioning(id, &op.id).await.is_err());
+            state.read_action(id, &op.id).await.unwrap();
+            state.read_action(id, &op.id).await.unwrap();
+        }
+        let completed = state.finish_provisioning(id, &op.id).await.unwrap();
+        assert_eq!(completed.phase, Phase::Provisioned);
+        assert!(completed.phase.terminal());
+        assert!(completed.validate());
+        let value = serde_json::to_value(&completed).unwrap();
+        assert_eq!(value["provisioned"]["network"]["ipv4"], "192.0.2.41");
+        assert_eq!(
+            value["creation"],
+            serde_json::to_value(&op).unwrap()["creation"]
+        );
+        assert_eq!(
+            f.network_reads.load(Ordering::SeqCst),
+            previous_network_reads + 1
+        );
+        let mut invalid = completed.clone();
+        invalid.provisioned = None;
+        assert!(!invalid.validate());
+        invalid = completed.clone();
+        invalid.phase = Phase::CloudInitConfigured;
+        assert!(!invalid.validate());
+        invalid = completed.clone();
+        invalid.upid = None;
+        assert!(!invalid.validate());
+        invalid = completed.clone();
+        invalid.packages = None;
+        assert!(!invalid.validate());
+        let mut forged = value.clone();
+        forged["provisioned"]["network"]["mac"] = serde_json::json!("02:00:00:00:99:99");
+        assert!(!serde_json::from_value::<Operation>(forged)
+            .unwrap()
+            .validate());
+        drop(state);
+        let state = DirectProxmox::with_journal(path);
+        let id = connect(&state, &f).await;
+        let saved = state.read_action(id, &op.id).await.unwrap();
+        assert_eq!(saved.phase, Phase::Provisioned);
+        assert_eq!(
+            serde_json::to_value(&saved).unwrap()["provisioned"],
+            value["provisioned"]
+        );
+        state.finish_provisioning(id, &op.id).await.unwrap();
+        assert_eq!(
+            f.network_reads.load(Ordering::SeqCst),
+            previous_network_reads + 1
+        );
+        // A later failed address refresh must not erase the historical completion.
+        f.network_bad.store(true, Ordering::SeqCst);
+        let saved = state.read_guest_network(id, &op.id).await.unwrap();
+        assert_eq!(saved.phase, Phase::Provisioned);
+        assert!(saved.validate());
+        assert_eq!(
+            serde_json::to_value(&saved).unwrap()["provisioned"],
+            value["provisioned"]
+        );
+        assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.probe_execs.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            f.package_installs.load(Ordering::SeqCst),
+            usize::from(!f.empty_packages)
+        );
+        assert_eq!(
+            f.package_verifications.load(Ordering::SeqCst),
+            usize::from(!f.empty_packages)
+        );
+        assert_eq!(
+            f.post_snapshot_posts.load(Ordering::SeqCst),
+            usize::from(f.post_snapshot_requested)
+        );
+    }
+}
+
+#[tokio::test]
+async fn provisioned_refuses_missing_ambiguous_foreign_or_changed_network_evidence() {
+    for reply in [
+        Reply::GuestWrongMac,
+        Reply::GuestDuplicateMac,
+        Reply::GuestAmbiguousIpv4,
+        Reply::GuestNetworkForbidden,
+        Reply::ChangedDuringNetwork,
+        Reply::Accepted,
+    ] {
+        let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op) = packages_verified(&state, &f).await;
+        state.prepare_post_snapshot(id, &op.id).await.unwrap();
+        *f.network_reply.lock().unwrap() = Some(reply);
+        if matches!(reply, Reply::Accepted) {
+            f.changed.store(true, Ordering::SeqCst);
+        }
+        let error = state.finish_provisioning(id, &op.id).await.unwrap_err();
+        assert!(!error.contains("fixture-secret"));
+        let saved = state.journal.read(&op.endpoint, &op.id).unwrap();
+        assert_eq!(saved.phase, Phase::CloudInitConfigured);
+        assert!(saved.provisioned.is_none());
+        assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[tokio::test]
+async fn provisioned_failed_requested_snapshot_cannot_be_bypassed() {
+    let f = fixture(Reply::FailedPostSnapshot, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op) = packages_verified(&state, &f).await;
+    let review = state.prepare_post_snapshot(id, &op.id).await.unwrap();
+    let stage = post_snapshot_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    state
+        .confirm_post_snapshot(id, &op.id, &stage, true)
+        .await
+        .unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    let failed = state.read_action(id, &op.id).await.unwrap();
+    assert_eq!(post_snapshot_value(&failed)["phase"], "failed");
+    let reads = f.network_reads.load(Ordering::SeqCst);
+    assert!(state.finish_provisioning(id, &op.id).await.is_err());
+    assert_eq!(f.network_reads.load(Ordering::SeqCst), reads);
+    assert_eq!(f.post_snapshot_posts.load(Ordering::SeqCst), 1);
 }
 async fn packages_verified(state: &DirectProxmox, f: &Fixture) -> (u64, Operation) {
     let (id, op, stage) = package_review(state, f).await;

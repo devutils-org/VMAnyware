@@ -22,8 +22,8 @@ pub enum SnapshotPhase {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostSnapshot {
-    id: String,
-    phase: SnapshotPhase,
+    pub(in crate::proxmox_direct::actions) id: String,
+    pub(in crate::proxmox_direct::actions) phase: SnapshotPhase,
     request: SnapshotRequest,
     digest: Option<String>,
     config_hash: Option<String>,
@@ -59,6 +59,12 @@ fn config_hash(config: &Value) -> Result<String, String> {
     Ok(format!("{:x}", Sha256::digest(bytes)))
 }
 impl PostSnapshot {
+    pub(super) fn completed(&self) -> bool {
+        matches!(
+            self.phase,
+            SnapshotPhase::Verified | SnapshotPhase::NotRequested
+        )
+    }
     pub(super) fn valid(&self, creation: &CreationReview, target: &Target) -> bool {
         let expected = request(creation);
         uuid::Uuid::parse_str(&self.id).is_ok()

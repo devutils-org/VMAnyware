@@ -7,10 +7,18 @@
   const restoreScenario = new URLSearchParams(location.search).get("scenario") === "snapshot-restore";
   let restoreFlow = false;
   let snapshotCreation = false;
+  const workflowLost = new URLSearchParams(location.search).get("scenario") === "creation-workflow-lost";
+  const workflowScenario = workflowLost || new URLSearchParams(location.search).get("scenario") === "creation-workflow";
+  let workflowReviews=0, workflowApprovals=0, workflowAdvances=0, releaseWorkflowStep;
+  const deletionReviewScenario = new URLSearchParams(location.search).get("scenario") === "deletion-review";
+  const environmentsScenario = deletionReviewScenario || new URLSearchParams(location.search).get("scenario") === "environments";
+  let deletionReviews=0;
+  let environmentReads=0, releaseEnvironmentRead;
   const definitionsScenario = new URLSearchParams(location.search).get("scenario") === "definitions";
   const postSnapshotLost=new URLSearchParams(location.search).get("scenario")==="creation-post-snapshot-lost";
   const postSnapshotSkipped=new URLSearchParams(location.search).get("scenario")==="creation-post-snapshot-skipped";
   const postSnapshotScenario=postSnapshotLost||postSnapshotSkipped||new URLSearchParams(location.search).get("scenario")==="creation-post-snapshot";
+  let finalObservations=0;
   let postSnapshotPosts=0, postSnapshotReviews=0, postSnapshotReads=0;
   const postSnapshotTask=`UPID:pve:00000001:00000002:${Math.floor(Date.now()/1000).toString(16).padStart(8,"0")}:qmsnapshot:201:reader@pve!mobile:`;
   const packagesLost=new URLSearchParams(location.search).get("scenario")==="creation-packages-lost";
@@ -39,14 +47,15 @@
   const cpuMemoryScenario = diskScenario || new URLSearchParams(location.search).get("scenario") === "creation-cpu-memory";
   let resourcePuts = 0, resourceReviews = 0;
   const cloneScenario = cpuMemoryScenario || new URLSearchParams(location.search).get("scenario") === "creation-clone";
-  const planScenario = cloneScenario || new URLSearchParams(location.search).get("scenario") === "creation-plan";
+  const planScenario = workflowScenario || cloneScenario || new URLSearchParams(location.search).get("scenario") === "creation-plan";
   const localRecords = planScenario ? [{ name: "kernel-lab", hash: "a".repeat(64) }] : []; let connections = 0;
   const resourcesScenario = new URLSearchParams(location.search).get("scenario") === "creation-resources";
   let failResources = false, deferResources = false, releaseResources;
   let storedToken = null;
   const actionsScenario = new URLSearchParams(location.search).get("scenario") === "actions";
   // Simulated lifecycle events, like the simulated native bridge; not device acceptance.
-  let visibility = "visible";
+  let visibility = "visible", online = true;
+  Object.defineProperty(navigator,"onLine",{configurable:true,get:()=>online});
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
   const setVisibility = value => { visibility = value; document.dispatchEvent(new Event("visibilitychange")); };
   let failSnapshots = false;
@@ -55,7 +64,23 @@
     { vmid: 201, node: "pve", type: "qemu", name: "Debian test", status: "running", template: false, maxcpu: 2, maxmem: 2147483648 },
     { vmid: 301, node: "pve", type: "lxc", name: "Container test", status: "stopped", template: false, maxcpu: 1, maxmem: 1073741824 },
   ] };
+  const retainedRows=environmentsScenario?[{instanceId:"c".repeat(32),operationId:"retained-original-operation",endpoint:inventory.endpoint,target:{node:"pve",vmid:201},name:"kernel-lab",definitionHash:"a".repeat(64),canonicalYaml:"apiVersion: vmanyware.dev/v1\nmetadata:\n  name: kernel-lab\n",planHash:"b".repeat(64),guestUser:"debian",provisioned:{network:{ipv4:"192.0.2.41",interface:"ens18",mac:"02:00:00:00:04:01",observedAt:1700000000},observedAt:1700000001},observation:null}]:[];
+  if(environmentsScenario){retainedRows.push({...structuredClone(retainedRows[0]),instanceId:"e".repeat(32),endpoint:"https://other.example:8006/",name:"other-environment"});actionRecord={id:retainedRows[0].operationId,endpoint:inventory.endpoint,target:{...retainedRows[0].target,type:"qemu"},name:"kernel-lab",action:"create",phase:"provisioned",createdAt:1700000000,expiresAt:1700000120,upid:null,note:"Historical provisioning evidence.",provisioned:retainedRows[0].provisioned,creation:{instanceId:"c".repeat(32),planHash:"b".repeat(64)}};}
   window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+    if (command === "list_local_proxmox_environments") return structuredClone(retainedRows);
+    if(command==="prepare_proxmox_deletion_review") {
+      assert(args.connectionId===7&&args.instanceId==="c".repeat(32),"Deletion review crossed retained scope");deletionReviews++;retainedRows[0].deletion=null;
+      if(deletionReviews===2)throw new Error("Target changed during read-only deletion review.");
+      retainedRows[0].deletion={id:`deletion-review-${deletionReviews}`,instanceId:"c".repeat(32),endpoint:inventory.endpoint,target:retainedRows[0].target,observedAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+120,executionEnabled:false,scope:{configDigest:"a".repeat(40),fingerprint:"f".repeat(64),volumes:[{volume:"local-lvm:vm-201-disk-0",references:["live:scsi0"],ownerVerified:true,effect:"delete_owned_volume"},{volume:"local-lvm:vm-201-fleece",references:["live:special/fleecing"],ownerVerified:true,effect:"fleecing_cleanup"}],snapshots:["before-work"],preservedMedia:["local:iso/debian.iso"],preservedOwnedVolumes:["local-lvm:vm-201-orphan"],management:{haManaged:false,replicationJobs:[]},effects:{version:1,purgeJobs:false,destroyUnreferencedDisks:false,retainDefinition:true,retainHistory:true}}};return structuredClone(retainedRows[0]);
+    }
+    if(command==="observe_proxmox_environment") {
+      assert(args.connectionId===7&&args.instanceId==="c".repeat(32),"Environment observation crossed connection/instance scope");environmentReads++;
+      retainedRows[0].observation=environmentReads===1?{kind:"owned",power:"running",configurationChanged:false,locked:false,observedAt:1700000010}:environmentReads===2?{kind:"identity_mismatch",power:null,configurationChanged:null,locked:null,observedAt:1700000020}:{kind:"unavailable",power:null,configurationChanged:null,locked:null,observedAt:1700000030};
+      if(environmentReads===4){retainedRows[0].observation=null;const captured={...structuredClone(retainedRows[0]),observation:{kind:"owned",power:"running",configurationChanged:false,locked:false,observedAt:1700000040}};return new Promise(resolve=>{releaseEnvironmentRead=()=>resolve(captured);});}
+      return structuredClone(retainedRows[0]);
+    }
+    if(command==="prepare_proxmox_environment_ssh") {assert(args.connectionId===7&&args.instanceId==="c".repeat(32),"Retained SSH lost scope");guestSshPreparations++;return {target:{host:"192.0.2.55",port:22,username:"debian",label:"kernel-lab · pve / 201"}};}
+
     if (command === "identity_support") return true;
     if (command === "system_identity_support") return false;
     if (command === "read_proxmox_creation_resources") {
@@ -77,6 +102,26 @@
       actionRecord = { id: "creation-review-fixture", endpoint: inventory.endpoint, name: "kernel-lab", target: { node: "pve", vmid: 201, type: "qemu" }, action: "create", phase: "review", createdAt: Math.floor(Date.now()/1000), expiresAt: Math.floor(Date.now()/1000)+120, upid: null, note: "Creation review saved. No clone submitted.", creation: { instanceId: "c".repeat(32), planHash: args.planHash } };
       return { ...actionRecord };
     }
+    if(command==="prepare_proxmox_workflow") {
+      assert(args.operationId===actionRecord.id,"Workflow review lost operation");
+      if(actionRecord.workflow?.phase==="blocked")throw new Error("Resolve uncertain stage before approving remaining execution.");
+      actionRecord.workflow={id:`workflow-${++workflowReviews}`,phase:"review",effectsHash:"d".repeat(64),reviewExpiresAt:Math.floor(Date.now()/1000)+120,runDeadline:null,busy:null,step:workflowAdvances?"read_clone":"clone",message:"Review this complete target and its effects.",effects:{endpoint:inventory.endpoint,target:actionRecord.target,instanceId:actionRecord.creation.instanceId,definitionName:"kernel-lab",definitionHash:"a".repeat(64),planHash:"b".repeat(64),templateVmid:101,storage:"local-lvm",bridge:"vmbr0",diskDevice:"scsi0",cloudInitDevice:"ide2",guestUser:"debian",cpu:4,memoryMiB:8192,diskGiB:40,publicKeys:["ssh-ed25519 fixture-public-key"],packages:["git","htop"],snapshotName:"vma-"+"c".repeat(32),maxCloudInitChecks:30}};return structuredClone(actionRecord);
+    }
+    if(command==="approve_proxmox_workflow") {
+      assert(args.confirmed&&args.defaultUserConfirmed&&args.workflowId===actionRecord.workflow.id&&args.effectsHash===actionRecord.workflow.effectsHash,"Workflow skipped exact consent/default user/effects hash");
+      workflowApprovals++;actionRecord.workflow={...actionRecord.workflow,phase:"active",runDeadline:Math.floor(Date.now()/1000)+1800};return structuredClone(actionRecord);
+    }
+    if(command==="pause_proxmox_workflow") {assert(args.workflowId===actionRecord.workflow.id,"Pause targeted a superseded workflow");actionRecord.workflow={...actionRecord.workflow,phase:"paused",message:"Current step may finish. Review remaining execution."};return structuredClone(actionRecord);}
+    if(command==="advance_proxmox_workflow") {
+      assert(args.workflowId===actionRecord.workflow.id&&actionRecord.workflow.phase==="active"&&document.visibilityState!=="hidden"&&navigator.onLine,"Workflow advanced without current approval/visibility");
+      workflowAdvances++;
+      if(workflowAdvances===1){confirmations++;actionRecord.phase="running";actionRecord.workflow={...actionRecord.workflow,step:"read_clone"};const captured=structuredClone(actionRecord);return new Promise(resolve=>{releaseWorkflowStep=()=>resolve(captured);});}
+      if(workflowLost){actionRecord.phase="uncertain";actionRecord.upid=null;actionRecord.workflow={...actionRecord.workflow,phase:"blocked",step:"blocked",message:"Inspect retained task; uncertain actions are never replayed."};return structuredClone(actionRecord);}
+      const stages=["prepare_resources","prepare_disk","prepare_cloud_init","prepare_start","prepare_cloud_check","prepare_packages","prepare_snapshot","finish","complete"];
+      actionRecord.workflow={...actionRecord.workflow,step:stages[Math.min(workflowAdvances-2,stages.length-1)]};
+      if(actionRecord.workflow.step==="complete"){actionRecord.phase="provisioned";actionRecord.workflow.phase="complete";actionRecord.provisioned={network:{ipv4:"192.0.2.41",interface:"ens18",mac:"02:00:00:00:04:01",observedAt:Math.floor(Date.now()/1000)},observedAt:Math.floor(Date.now()/1000)};}
+      return structuredClone(actionRecord);
+    }
     if (command === "prepare_proxmox_cpu_memory") {
       assert(actionRecord.phase === "cloned" && args.operationId === actionRecord.id, "Resource review lost owned creation");
       actionRecord.resources = { id: `resource-review-${++resourceReviews}`, phase: "review", cpu: 4, memoryMiB: 8192, expiresAt: Math.floor(Date.now()/1000)+120 }; return { ...actionRecord };
@@ -87,6 +132,11 @@
     if (command === "confirm_proxmox_cpu_memory") {
       assert(args.confirmed === true && args.stepId === actionRecord.resources.id, "Resource update skipped exact stage consent");
       resourcePuts++; actionRecord.resources = { ...actionRecord.resources, phase: "uncertain" }; actionRecord.note = "CPU/memory update reply lost. Read settings; do not resend."; return { ...actionRecord };
+    }
+    if(command==="finish_proxmox_provisioning") {
+      assert(args.operationId===actionRecord.id&&["verified","not_requested"].includes(actionRecord.postSnapshot.phase),"Finalization skipped snapshot gate");
+      finalObservations++; if(finalObservations===1)throw new Error("Final network observation failed; provisioning remains unfinished.");
+      actionRecord.phase="provisioned";actionRecord.provisioned={network:{ipv4:"192.0.2.41",interface:"ens18",mac:"02:00:00:00:04:01",observedAt:Math.floor(Date.now()/1000)},observedAt:Math.floor(Date.now()/1000)};return {...actionRecord};
     }
     if(command==="prepare_proxmox_post_snapshot") {assert(actionRecord.packages.phase==="verified"&&args.operationId===actionRecord.id,"Post snapshot lacked package verification");actionRecord.postSnapshot={id:`post-snapshot-${++postSnapshotReviews}`,phase:postSnapshotSkipped?"not_requested":"review",request:{name:"vma-"+"a".repeat(32),description:"VMAnyware instance "+"a".repeat(32)+"\nPost-provisioning disk snapshot"},createdAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+120,upid:null};return {...actionRecord};}
     if(command==="cancel_proxmox_post_snapshot") {assert(args.stageId===actionRecord.postSnapshot.id&&actionRecord.postSnapshot.phase==="review","Post snapshot cancellation changed submitted stage");actionRecord.postSnapshot={...actionRecord.postSnapshot,phase:"cancelled"};return {...actionRecord};}
@@ -310,6 +360,7 @@
     try {
       await wait(() => document.getElementById("pve-url"), "connection form");
       layout();
+      if(environmentsScenario){await wait(()=>document.querySelector(".direct-environments")?.textContent.includes("kernel-lab"),"offline retained environment");const rows=document.querySelectorAll(".direct-environments article");assert(rows.length===2&&[...rows[0].querySelectorAll("button")].every(button=>button.disabled)&&connections===0,"Offline registry required provider or allowed remote action");rows[0].querySelector("details").open=true;assert(rows[0].textContent.includes("192.0.2.41")&&rows[0].textContent.includes("apiVersion: vmanyware.dev/v1"),"Offline registry lost definition/proof");layout();}
       button("SSH sessions"); await wait(() => document.getElementById("direct-ssh-host"), "standalone SSH form");
       input("direct-ssh-host", "192.0.2.10"); await pause(); button("Connect");
       await wait(() => document.querySelector(".trust-card"), "host fingerprint review");
@@ -348,6 +399,21 @@
       layout();
       assert(!JSON.stringify(localStorage).includes("fixture-secret"), "Secret persisted in web storage");
       assert(JSON.parse(localStorage.getItem("vmanyware.proxmox.profile.v1")).tokenId === "reader@pve!mobile", "Public settings not saved");
+      if(environmentsScenario) {
+        const panel=()=>document.querySelector(".direct-environments"), own=()=>panel().querySelectorAll("article")[0];
+        await wait(()=>panel()?.querySelectorAll("article").length===2,"connected retained rows");assert([...panel().querySelectorAll("article")[1].querySelectorAll("button")].every(button=>button.disabled),"Wrong server permitted observation/SSH");
+        await wait(()=>document.querySelector(".direct-actions")?.textContent.includes("History settings"),"completed history settings");const history=document.querySelector(".direct-actions");const settings=[...history.querySelectorAll("details")].find(details=>details.querySelector("summary")?.textContent==="History settings");settings.open=true;settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>actionRecord===null,"cleared original action");button("Refresh saved environments");await wait(()=>own()?.textContent.includes("Original operation retained-original-operation"),"retained identity after clear");assert(panel().querySelectorAll("article").length===2,"History clear removed retained environments");
+        if(deletionReviewScenario) {
+          const reviewButton=()=>[...own().querySelectorAll("button")].find(button=>button.textContent==="Review instance deletion");
+          reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"read-only deletion review");
+          let review=own().querySelector(".deletion-review");assert(review.textContent.includes("local-lvm:vm-201-disk-0")&&review.textContent.includes("local-lvm:vm-201-fleece")&&review.textContent.includes("local:iso/debian.iso")&&review.textContent.includes("local-lvm:vm-201-orphan"),"Deletion review lost candidate/preserved effects");assert(review.textContent.includes("Execution requires separate explicit approval")&&!review.querySelector("button,input"),"Read-only review offered destructive consent/dispatch");layout();
+          reviewButton().click();await wait(()=>panel().querySelector("[role=alert]"),"failed deletion review");assert(!own().querySelector(".deletion-review")&&own().textContent.includes("192.0.2.41"),"Failed deletion review retained old scope or erased original proof");
+          reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"renewed read-only scope");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline deletion review");await wait(()=>own()?.querySelector(".deletion-review"),"retained deletion review offline");assert([...own().querySelectorAll("button")].every(button=>button.disabled)&&deletionReviews===3&&confirmations===0&&firstStartPosts===0,"Offline/read-only deletion review enabled mutation");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Deletion review React/WebKit ${innerWidth}px: exact retained target, candidate/preserved effects, no destructive action, failed-review invalidation and historical offline retention pass.`});return;
+        }
+        own().querySelector("button").click();await wait(()=>own().textContent.includes("Proxmox power: running"),"owned observation");own().querySelector("button").click();await wait(()=>own().textContent.includes("does not match the retained identity"),"reused VMID observation");assert(!own().textContent.includes("Proxmox power: running"),"Identity mismatch retained old observed power");own().querySelector("button").click();await wait(()=>own().textContent.includes("Observation unavailable"),"failed observation");assert(own().textContent.includes("192.0.2.41"),"Failed read erased historical evidence");
+        [...own().querySelectorAll("button")].find(button=>button.textContent==="Prepare SSH for saved instance").click();await wait(()=>document.getElementById("direct-ssh-host")?.value==="192.0.2.55","fresh retained SSH handoff");await wait(()=>document.querySelector(".trust-card"),"retained SSH trust boundary");assert([...document.querySelectorAll("button")].find(button=>button.textContent==="Trust this key").disabled&&guestSshPreparations===1,"Retained SSH skipped trust or used stale address");button("Machines");await pause();
+        own().querySelector("button").click();await wait(()=>releaseEnvironmentRead,"deferred environment read");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline retained registry after disconnect");await wait(()=>panel()?.querySelectorAll("article").length===2,"retained rows offline again");releaseEnvironmentRead();await pause();assert(!own().textContent.includes("Proxmox power: running")&&[...own().querySelectorAll("button")].every(button=>button.disabled),"Late read crossed disconnected scope");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Retained environments React/WebKit ${innerWidth}px: offline definition/proof, server scope, history-clear survival, identity mismatch/unavailable invalidation, fresh SSH trust boundary and stale disconnected reply pass.`});return;
+      }
       if (planScenario) {
         button("Creation resources"); await wait(() => document.getElementById("plan-definition")?.options.length > 1, "saved definition choices");
         const select = (id, value) => { const element = document.getElementById(id); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(element, value); element.dispatchEvent(new Event("change", { bubbles: true })); };
@@ -364,7 +430,26 @@
         assert(document.querySelector(".saved-creation-review").textContent.includes("c".repeat(32)), "Saved review lost instance identity");
         button("Refresh history"); await wait(() => document.querySelector(".direct-actions").textContent.includes("Create environment"), "creation history label");
         assert(confirmations === 0 && !document.querySelector("dialog[open]"), "Preparing a creation review dispatched an action"); layout();
+        if (workflowScenario) {
+          const guided=()=>document.querySelector(".saved-creation-review .creation-workflow");
+          button("Review complete provisioning");await wait(()=>guided()?.textContent.includes("Approve and provision environment"),"complete workflow review");
+          const approve=()=>[...guided().querySelectorAll("button")].find(button=>button.textContent==="Approve and provision environment");
+          assert(approve().disabled&&workflowAdvances===0,"Workflow executed before complete consent");
+          assert(guided().textContent.includes("40 GiB")&&guided().textContent.includes("vma-"+"c".repeat(32))&&guided().textContent.includes("five minutes"),"Workflow lost concrete effects/bounds");
+          const exact=guided().querySelector("details");exact.open=true;assert(exact.textContent.includes("fixture-public-key")&&exact.textContent.includes("git, htop")&&exact.textContent.includes("d".repeat(64)),"Workflow lost exact declarations/hash");
+          guided().querySelectorAll("input")[0].click();await pause();assert(approve().disabled,"Workflow accepted only one consent");guided().querySelectorAll("input")[1].click();await wait(()=>!approve().disabled,"complete execution consent");
+          setVisibility("hidden");button("Approve and provision environment");await wait(()=>guided()?.textContent.includes("Pause guided provisioning"),"active workflow");await new Promise(resolve=>setTimeout(resolve,2800));assert(workflowAdvances===0,"Workflow advanced while hidden");
+          online=false;setVisibility("visible");await new Promise(resolve=>setTimeout(resolve,2600));assert(workflowAdvances===0,"Workflow advanced while offline");online=true;window.dispatchEvent(new Event("online"));await wait(()=>releaseWorkflowStep,"first deferred workflow step");const pauseButton=[...guided().querySelectorAll("button")].find(button=>button.textContent==="Pause guided provisioning");assert(!pauseButton.disabled,"Pause disabled while step pending");button("Pause guided provisioning");await wait(()=>guided()?.textContent.includes("Review remaining provisioning"),"paused workflow");releaseWorkflowStep();await pause();assert(actionRecord.workflow.phase==="paused","Late active response resumed paused workflow");
+          const stoppedAdvances=workflowAdvances;setVisibility("hidden");setVisibility("visible");await new Promise(resolve=>setTimeout(resolve,2600));assert(workflowAdvances===stoppedAdvances,"Paused workflow advanced");
+          button("Review remaining provisioning");await wait(()=>approve(),"remaining effects review");assert(approve().disabled&&![...guided().querySelectorAll("input")].some(input=>input.checked),"Remaining workflow retained consent");
+          guided().querySelectorAll("input")[0].click();guided().querySelectorAll("input")[1].click();await wait(()=>!approve().disabled,"renewed workflow consent");button("Approve and provision environment");await wait(()=>guided()?.textContent.includes("Pause guided provisioning"),"resumed workflow");
+          for(let index=0;index<15&&actionRecord.workflow.phase==="active";index++){const count=workflowAdvances;setVisibility("visible");await wait(()=>workflowAdvances>count||actionRecord.workflow.phase!=="active","guided retained progress");}
+          if(workflowLost){await wait(()=>guided()?.textContent.includes("uncertain actions are never replayed"),"blocked workflow");const count=workflowAdvances;setVisibility("visible");await new Promise(resolve=>setTimeout(resolve,2600));assert(workflowAdvances===count&&confirmations===1,"Uncertain workflow replayed");button("Review remaining provisioning");await wait(()=>guided().querySelector("[role=alert]"),"uncertainty blocks renewed approval");}
+          else {await wait(()=>document.querySelector(".saved-creation-review .creation-completion")?.textContent.includes("Provisioning completed"),"guided completion");assert(!guided()&&confirmations===1,"Completed workflow retained mutation controls or repeated clone");}
+          assert(workflowApprovals===2,"Unexpected workflow approval count");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Guided provisioning React/WebKit ${innerWidth}px: complete scoped review, default-user/plan consent, hidden/offline gating, pause during pending IPC, late-reply suppression, renewed consent and ${workflowLost?"uncertain stop without replay":"retained progress/completion"} pass.`});return;
+        }
         if (cloneScenario) {
+          document.querySelector(".saved-creation-review .manual-provisioning").open=true;
           const clone = [...document.querySelectorAll("button")].find(button => button.textContent === "Clone reviewed VM 201");
           assert(clone.disabled, "Clone skipped final allocation consent");
           document.getElementById("clone-consent").click(); await pause(); setVisibility("hidden"); button("Clone reviewed VM 201");
@@ -488,14 +573,18 @@
                           }
                           if(postSnapshotScenario) {
                             button("Check provisioning snapshot");const scope=()=>document.querySelector(".saved-creation-review .creation-post-snapshot");
-                            if(postSnapshotSkipped){await wait(()=>scope().textContent.includes("does not request a provisioning snapshot"),"unrequested snapshot");assert(postSnapshotPosts===0&&!scope().querySelector("button"),"Unrequested snapshot offered mutation");}
+                            if(postSnapshotSkipped){await wait(()=>scope().textContent.includes("does not request a provisioning snapshot"),"unrequested snapshot");assert(postSnapshotPosts===0&&![...scope().querySelectorAll("button")].some(button=>button.textContent.includes("Create provisioning snapshot")),"Unrequested snapshot offered mutation");}
                             else {
                               const apply=()=>[...scope().querySelectorAll("button")].find(button=>button.textContent==="Create provisioning snapshot");await wait(()=>apply(),"provisioning snapshot review");assert(apply().disabled&&postSnapshotPosts===0,"Post snapshot skipped consent");assert(scope().textContent.includes("vma-"+"a".repeat(32))&&scope().textContent.includes("No RAM"),"Post snapshot lost identity/scope");
                               scope().querySelector("input").click();await pause();button("Cancel provisioning snapshot review");await wait(()=>scope().textContent.includes("cancelled"),"cancelled post snapshot");button("Check provisioning snapshot");await wait(()=>apply(),"fresh post snapshot review");assert(!scope().querySelector("input").checked,"Snapshot consent survived review");scope().querySelector("input").click();await wait(()=>!apply().disabled,"snapshot consent enabled");button("Create provisioning snapshot");
                               if(postSnapshotLost){await wait(()=>scope().textContent.includes("Attach matching provisioning snapshot task"),"lost post snapshot reply");const details=scope().querySelector("details");details.open=true;const input=details.querySelector('input:not([type="checkbox"])');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,postSnapshotTask);input.dispatchEvent(new Event("input",{bubbles:true}));await pause();assert(details.querySelector("button").disabled,"Snapshot task attachment skipped consent");details.querySelector('input[type="checkbox"]').click();await wait(()=>!details.querySelector("button").disabled,"post snapshot attachment consent");button("Attach provisioning snapshot task");}
                               const read=()=>[...scope().querySelectorAll("button")].find(button=>button.textContent==="Read provisioning snapshot task");await wait(()=>read()&&!read().disabled,"post snapshot task control");button("Read provisioning snapshot task");await wait(()=>postSnapshotReads>=1,"snapshot task read");await wait(()=>scope().textContent.includes("independently observed")||(read()&&!read().disabled),"next snapshot read control");if(!scope().textContent.includes("independently observed"))button("Read provisioning snapshot task");await wait(()=>scope().textContent.includes("independently observed"),"snapshot readback");assert(postSnapshotPosts===1&&scope().textContent.includes("full readiness remain unverified"),"Snapshot replayed or claimed ready");
                             }
-                            assert(packageInstalls===1&&packageVerifications===1&&firstStartPosts===1,"Snapshot workflow repeated earlier steps");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Post snapshot React/WebKit ${innerWidth}px: definition gate, ${postSnapshotSkipped?"no-request without mutation":postSnapshotLost?"scoped lost-task attachment":"consent/reset/cancel and one task"}, independent readback and readiness limits pass.`});return;
+                            button("Finish provisioning with fresh checks");await wait(()=>document.querySelector(".saved-creation-review .creation-completion [role=alert]"),"failed final observation");assert(actionRecord.phase!=="provisioned"&&!actionRecord.provisioned,"Failed observation completed provisioning");
+                            await wait(()=>[...document.querySelectorAll("button")].some(button=>button.textContent==="Finish provisioning with fresh checks"&&!button.disabled),"final observation retry enabled");button("Finish provisioning with fresh checks");
+                            await wait(()=>document.querySelector(".saved-creation-review .creation-completion")?.textContent.includes("Provisioning completed"),"retained provisioned state");
+                            const completed=document.querySelector(".saved-creation-review .creation-completion");assert(completed.textContent.includes("192.0.2.41")&&completed.textContent.includes("does not track current VM health or prove SSH access"),"Completion lost historical network or SSH distinction");assert(!document.querySelector(".saved-creation-review .creation-post-snapshot")&&!document.querySelector(".saved-creation-review .creation-cloud-init"),"Completed view retained provisioning mutation controls");assert(finalObservations===2,"Unexpected final observation replay");
+                            assert(packageInstalls===1&&packageVerifications===1&&firstStartPosts===1,"Snapshot workflow repeated earlier steps");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Post snapshot React/WebKit ${innerWidth}px: definition gate, ${postSnapshotSkipped?"no-request without mutation":postSnapshotLost?"scoped lost-task attachment":"consent/reset/cancel and one task"}, independent readback, failed final observation/retry, retained provisioning completion and SSH distinction pass.`});return;
                           }
                           assert(packageInstalls===(packagesEmpty?0:1)&&cloudProbeExecs===1&&firstStartPosts===1,"Package workflow replayed earlier commands");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Packages React/WebKit ${innerWidth}px: exact review, consent/reset/cancel, ${packagesEmpty?"explicit empty no-op":packagesLost?"lost installation PID without retry":"one installation and separately approved verification"}, no full-ready claim pass.`});return;
                         }

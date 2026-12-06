@@ -1,5 +1,299 @@
 # VMAnyware — current state
 
+## 2026-12-06 — User-requested commit/push checkpoint (ADR 0122)
+
+User requested committing and pushing current work before further implementation.
+Includes ADR 0118–0121 previously verified local slices and the current direct
+confirmed deletion implementation. ADR 0122 records exact scope and limitations.
+Deletion execution has explicit target/data-loss/external-writer consent, durable
+one-shot dispatch, task recovery and independent VM/volume absence/preservation
+checks before retirement. Definition and historical evidence remain retained.
+Journal schema 4 migrates earlier formats. Initial targeted execution run passed
+3/5 groups and exposed restart observation claims being cleared against the old
+review launch. Added a separate observation launch so read recovery can complete
+without changing the original consent receipt; affected tests rerun below.
+
+Checkpoint verification: all 106 affected direct-action tests PASS (222 unrelated
+filtered), including all five deletion-execution groups after the recovery fix.
+Strict client lib/tests Clippy, rustfmt, frontend typecheck/build, 155-command
+permission check and diff whitespace review PASS. No build/test process remains.
+This checkpoint is committed/pushed at the user's request; earlier statements
+about ADR 0118–0121 being local describe their historical slice boundaries.
+
+Execution-specific WebKit scenarios and a new unsigned iOS build remain pending.
+Earlier unsigned mobile evidence applies through ADR 0121, not this checkpoint.
+No real provider mutation, credential inspection or device signing occurred.
+Next task: finish execution-specific UI/mobile acceptance, then recreation from
+retained definitions and remaining roadmap gates. Goal remains active.
+
+## 2026-12-06 — Read-only direct deletion review (ADR 0121)
+
+Added prepare_proxmox_deletion_review for one retained UUID on the matching
+verified server. This slice performs GETs only; no direct DELETE transport,
+mutation consent, power/protection change or execution toggle. Clear old review
+before fresh reads and durably invalidate it on failure; per-check UUID rejects
+superseded replies. Refuse unfinished local actions on the same endpoint/VMID
+before reads or created during review. Immutable environment/definition/provisioning
+evidence survives; review is an optional boxed registry field. Journal schema 3
+accepts/backfills schema 1 and preserves schema-2 environments atomically. Existing
+2 MiB/512-operation/128-environment bounds and private OS-locked transaction remain.
+
+Require retained instance/definition/plan marker, non-template/unlocked/unprotected
+stopped target, no pending settings, complete matching snapshot identities, and
+supported host integration. Review fresh current config (not old provisioning
+digest), normalize live/unused/EFI/TPM/Cloud-Init/snapshot/RAM/fleecing volume
+references, require authoritative filtered-image owner VMID and supported format,
+separate preserved media/observed unreferenced owned images on inspected storages.
+No filename-owner inference or cluster-wide orphan scan. Snapshot-only disks with
+no supported fixed removal path, ambiguous/raw paths/options/slots or unknown
+special sections block. Borrowed pure parser/management conventions from existing
+server modules without adding a server dependency or changing server code.
+
+Two complete canonical config/snapshot/normalized-effect scope reads must match;
+HA/replication membership is read twice around them, with effective target VM.Audit
+visibility before/after each filtered replication read. False/0 privilege entry
+means nonpropagation, not absence. Any configured target management dependency
+blocks, even disabled/removal-pending. Final config digest/identity, stopped power
+and no-pending state rechecked. Only normalized scope and SHA-256 are retained,
+not private raw configs, unrelated cluster metadata or provider error bodies.
+Fixed future effects describe config/snapshot/VM permissions/firewall/IPAM/listed
+fleecing cleanup; purge, unreferenced-disk destruction and lock bypass disabled,
+definition/history retained. Review has UUID, launch/connection, observed time,
+120-second expiry and executionEnabled=false. It grants no destructive authority
+when saved/offline/expired. Limits: 20 seconds, 64 snapshots, 256 candidate plus
+preserved owned images, 256 media, 1024 rows/storage, 4096 management rows and
+512 KiB aggregate config/snapshot input before canonical hashing for mobile RAM.
+
+Saved environments now offers read-only deletion review with exact candidates,
+references, snapshots, preservation set, fixed effects and dated fingerprints.
+No destructive checkbox/button. Failed refresh removes old displayed review;
+original definition/proof remain. Other-server/offline remote action disabled.
+Current upstream API/storage/destroy/HA/replication/effective-permission source
+checked and linked in ADR 0121. Destroy worker kind is qmdestroy for target VMID;
+API parameters have no digest/CAS condition. Future dispatch must revalidate full
+scope and disclose the residual external-change race rather than invent CAS.
+
+Verification: 4 new generated-local-HTTPS direct groups plus 2 parser tests PASS:
+full live/unused/Cloud-Init/RAM/fleecing/ISO/preserved image scope, schema-2 migration,
+history-clear/restart retention, review stability/privacy, protected/running/
+foreign/pending/forbidden targets, missing/foreign/duplicate/oversized owner data,
+HA/replication and missing/revoked visibility, management/config changes,
+snapshot-only/foreign/incomplete scope, unsafe paths/unknown sections, 512 KiB
+bound, local conflicts, server/instance scope and persisted flag-widening rejection.
+All 101 affected direct-action tests PASS (222 unrelated filtered), broadened for
+shared schema/registry validation, migration and altered provider fixtures. Initial
+strict Clippy flagged schema range spelling/test-module placement; corrected with
+no behavior change. Final strict client lib/tests Clippy, rustfmt, frontend build/
+typecheck, 152-command ACL and diff review PASS. Actual React/WebKit deletion-review
+scenario PASS at 390px/1440px with simulated IPC: candidate/preserved effects,
+no destructive control, failed-review invalidation and historical offline view.
+Actual unsigned ARM64 iOS build PASS; IPA architecture/bundle/network description
+and absence of _CodeSignature folder inspected, digest retained in
+.lab/direct-proxmox/unsigned-ios-deletion-review.json. No real provider/guest access,
+credential-file inspection, actual VM deletion or signed mobile launch. No build/
+test live. ADR 0118–0121 remain local after pushed c09997b. Goal stays active.
+
+Next slice: explicit concrete target/data-loss approval and a durable one-shot
+native deletion intent with fresh complete-scope comparison, qmdestroy task tracking,
+GET-only restart/uncertain recovery and independent VM/config/volume absence proof
+before retiring the retained instance. Preserve definition/history/identity for
+recreation. Then direct recreation/failed-attempt cleanup, richer topology, iOS
+SSH secure unlock and real provider/platform/release acceptance. No real VM
+mutation without explicit approval of the concrete target and effects.
+
+## 2026-12-06 — Retained environment registry independent of action history (ADR 0120)
+
+Added a separate environment collection in atomic journal schema 2, using the
+existing private OS lock/tempfile/fsync transaction rather than a second file.
+Capture validated provisioned creations before/after operation updates, so final
+completion and registration commit together, and legacy backfill precedes any
+history clear. Schema 1 with no registry migrates forward; unknown/corrupt schemas
+or records fail closed. Bound combined store to 2 MiB, 512 operations and 128
+completed environments; no eviction. Older schema-1 binaries cannot read upgrade.
+No runtime dependency or crate added.
+
+Each record retains a boxed immutable normalized completed Operation: original
+canonical definition/hash/plan, instance UUID, endpoint/node/VMID, attestation,
+stage/task/PID evidence and dated final MAC-bound IPv4 proof. Remove workflow/
+claims, mutable first-start network/check fields and mutable informational note.
+Validate the entire completed source and reject conflicting same-endpoint/instance
+proof, rather than silently replacing identity. Clearing history keeps registry
+and independent reusable-definition catalog. Incomplete/failed attempt adoption,
+instance retirement and metadata/VM deletion are still separate future work.
+
+Three native local-window commands: list_local_proxmox_environments works offline;
+observe_proxmox_environment requires matching active server and exact instance,
+uses bounded inventory/current config/power reads and stable config/marker checks;
+prepare_proxmox_environment_ssh repeats strict owned-running/retained digest/
+no-pending/MAC-bound address guards from immutable evidence even after original
+operation clear. Shared memory-only GuestSshTarget factory preserves existing
+Console trust/key consent. Never use historical address automatically. Observation
+separates owned power/config-change/lock, identity mismatch, not visible on retained
+node (not deletion proof), and unavailable; check UUID prevents superseded replies,
+failed reads clear old observed state, historical provisioning proof stays intact.
+No raw provider/error bodies stored. Changed/stopped/foreign targets cannot prepare
+SSH; deliberate changed configuration still needs inspection/manual SSH or future
+lifecycle reconciliation, without a bypass.
+
+New Saved environments panel in Machines connected/disconnected views exposes
+original definition and identity, historical date/address, explicit local refresh,
+dated observation and scoped fresh SSH preparation. Other-server/offline remote
+actions disabled; late disconnected replies cannot alter new view or handoff.
+Navigation suppresses late SSH handoff via existing DirectSshContext guard. Listing
+never polls Proxmox; refresh after provisioning. History-clear consent now states
+that retained environments remain. ADR 0118/0119 historical limitations amended.
+
+Verification: 4 new generated-local-HTTPS registry scenarios PASS (313 filtered):
+requested/no-snapshot full provisioning, history-clear/restart/offline survival,
+later address failure without proof conflict, fresh SSH after clear, schema-1
+backfill before clear, immutable conflict/corruption/unknown schema preservation,
+changed/stopped/foreign/hidden/forbidden target observations, server/instance scope,
+no provider mutation/replay or error-secret leakage. All 95 affected direct-action
+tests PASS (222 unrelated filtered), broadened because shared journal format,
+capture/recovery/clear and SSH target factory changed. Strict client lib/tests
+Clippy, rustfmt, frontend build/typecheck, 151-command ACL and diff review PASS.
+Actual React/WebKit retained-environment scenario PASS at 390px/1440px with
+simulated IPC: offline definition/proof, server scope, clear survival, reused VMID
+and unavailable old-power invalidation, fresh-address SSH host-key consent and
+late reply after disconnect. Actual unsigned ARM64 iOS build PASS; IPA architecture,
+bundle, network description and absence of code signature inspected; digest in
+.lab/direct-proxmox/unsigned-ios-environments.json. No real provider/guest operation,
+credential-file access, signing change, signed iPhone/Android launch or actual
+SSH runtime validation. No build/test live. ADR 0118–0120 remain local after pushed
+c09997b. Goal remains active; no roadmap completion claim.
+
+Next slice: read-only concrete deletion review for one retained owned stopped
+instance, covering exact identity/configuration, attached storage/snapshot effects
+and HA/replication constraints before any destructive submission. Then explicit
+reviewed direct deletion with task/absence recovery and preserved definition/
+retired instance identity, followed by recreation and uncertain-attempt cleanup.
+Richer topology, iOS SSH secure unlock and actual provider/platform/release gates
+remain open. No real VM mutation without approval of its concrete target/effects.
+
+## 2026-12-06 — Reviewed foreground provisioning coordinator (ADR 0119)
+
+Added optional native workflow over existing one-shot ADR 0107–0118 stages, with
+no second provider mutation path or background service. Derive and hash a typed
+complete effect summary from retained canonical definition/plan: origin, target,
+instance, definition/plan hashes, source/storage/resources/network/default user,
+normalized public keys, exact literal packages, optional snapshot and policy.
+Reject unsupported package declarations before approval. Two-minute exact-ID/hash
+review (also bounded by an earlier unsubmitted clone expiry), complete-effect
+consent and image-default-user attestation authorize remaining execution for
+thirty minutes on this launch/verified connection. Already verified stages remain
+historical. Restart, reconnection or expiry pauses and requires a fresh review;
+expired unsubmitted cloning requires a new creation plan. Wrong/superseded scope
+cannot approve, pause or advance another workflow.
+
+Each foreground advance persists an exclusive UUID claim, recomputes the next
+step from native retained state and invokes one existing bounded stage operation.
+Pause can be recorded during a pending request and stops subsequent claims; the
+current claimed step/provider task may finish. Cleanup releases the local claim
+even after disconnection. New launch clears obsolete claims and preserves native
+uncertain-dispatch recovery. Uncertain/submitting-without-proof/failed/timed-out
+stages stop without replay or automatic cleanup. Explicit known-task reads or
+scoped attachment remain manual recovery; reapproval cannot bypass unresolved
+stages. Read-only guest/network preparation waits within five minutes; completed
+not-finished Cloud-Init reports permit up to thirty separately retained fixed
+status processes under the approved plan, with one bounded observation deadline.
+Uncertain processes never repeat. Package installation and installed-state
+verification retain their separate one-shot markers/PIDs/original deadline.
+
+Shared React creation/history view exposes complete effects and renewed consent,
+visible/online foreground progression, pause during pending IPC, late active reply
+suppression, retained progress and recovery. Manual stage controls are collapsed
+for deliberate recovery and omitted during guided review/execution. Completion
+reuses ADR 0118 dated proof and separate fresh-network/SSH trust/authentication.
+Four native commands added; existing local-window ACL now covers 148 commands.
+No runtime dependency or crate added. Template Cloud-Init/QEMU-agent prerequisites
+are documented; this flow does not bootstrap an absent/disabled guest agent.
+
+Verification: 3 initial full/coordinator scenarios PASS, then 5 focused including
+bounded thirty-process/guest timeout and interrupted-before-POST claim recovery.
+Added expired-review/changed-connection test (six coordinator tests total).
+Initial 91-action run exposed stack overflow in an existing provisioned proof
+scenario after embedding the large optional workflow inline. Box the optional
+workflow in memory, preserving JSON; do not raise stack limits. Original failing
+proof test PASS again (312 filtered); all 91 affected direct-action tests PASS
+with normal limits (222 unrelated filtered). Broad scope justified by shared
+journal validation/recovery/constructors and demonstrated stack regression.
+Final source review corrected memoryMiB/diskGiB serialized unit names to match
+the actual frontend contract and added explicit wire assertions; all 6 workflow
+filters PASS again (307 filtered), final strict client lib/tests Clippy/rustfmt,
+frontend build/typecheck, 148-command ACL and diff review PASS. Actual React/WebKit
+guided success and uncertain-stop scenarios PASS at 390px/1440px with simulated
+IPC/visibility/online state: complete scope, two consents, hidden/offline gating,
+pause while response pending, late reply suppression, renewed consent and
+completion/no replay. Existing manual end-to-end no-snapshot scenario also PASS
+at both widths with manual details opened, preserving recovery/consent behavior.
+Actual final unsigned ARM64 iOS build PASS; inspected IPA architecture, bundle,
+network description and absence of code signature; digest retained in
+.lab/direct-proxmox/unsigned-ios-workflow.json. No real provider/guest operation,
+credential-file access, signing change or signed iPhone runtime validation.
+No build/test is live. ADR 0118–0119 remain local after pushed c09997b. Goal active.
+
+Next slice: independent retained environment registry/list, preserving original
+definition/hash/instance/provider identity and dated provisioning evidence across
+lifecycle use and explicit action-history clearing. Then direct recreation/
+deletion, uncertain-attempt recovery/cleanup, richer topology, iOS SSH secure
+unlock and actual provider/platform/release acceptance. Do not mark the roadmap
+complete from mock execution or unsigned compilation.
+
+## 2026-12-06 — Final retained provisioning observation (ADR 0118)
+
+Checkpoint c09997b (ADR 0112–0117) committed and pushed successfully to
+codex/home-proxmox-ios at the user's request; remote tracking and HEAD matched,
+and the workspace was clean before this slice. Current ADR 0118 changes are local.
+
+Added explicit GET-only finish_proxmox_provisioning and terminal provisioned phase,
+separate from lifecycle succeeded and SSH/full readiness. Require original clone
+UPID, confirmed creation, verified first start/seed, clean Cloud-Init, separately
+verified packages or explicit no-packages, and completed definition-bound snapshot
+gate. A requested failed/uncertain/pending/cancelled snapshot cannot be bypassed.
+Final observation reuses bounded owned-running/configuration/no-pending and
+MAC-bound one-IPv4 checks before/after the guest-agent read; accepted post-snapshot
+digest is respected. No guest exec, VM mutation, process-output reread or replay.
+Atomically retain dated network proof and terminal phase only if the operation
+remains unchanged. Duplicate completion/restart/history reads return historical
+proof. Journal validation binds all gates, phase, original task and final MAC;
+later failed network refresh does not erase the independent historical proof.
+Terminal completion releases the unfinished-action exclusion; definition, plan
+and instance identity remain in history. Explicitly clearing completed history
+can erase that evidence/association; reusable definition catalog is separate.
+Dedicated environment registry remains future work.
+
+Shared completion UI appears after verified/not-requested snapshot gate, exposes
+failed-read retry, then replaces nested provisioning mutation controls with dated
+proof/address and existing explicit fresh-network/SSH handoff in creation/history.
+Current health, SSH trust/authentication and full-ready claims remain separate.
+One command added to the existing native local-window ACL; no dependencies.
+
+Verification: 7 existing post-snapshot tests initially PASS; 3 new focused finish
+scenarios PASS after correcting test-only fault timing and canonical endpoint use.
+Coverage includes requested/unrequested snapshot, empty packages, final gate,
+failed requested snapshot, missing/duplicate/ambiguous MAC/IPv4, forbidden reads,
+changed configuration before/during observation, invalid proof/phase/missing
+clone task, immutable creation identity, restart/no replay and failed later refresh.
+85 affected direct-action tests PASS (222 unrelated filtered), broadened because
+terminal-state exclusion and journal validation/constructors/recovery are shared.
+Then tightened final original-UPID requirement: all 3 finish filters PASS again
+(304 filtered), final strict client lib/tests Clippy and rustfmt PASS. Frontend
+build/typecheck and 144-command ACL PASS. Actual React/WebKit normal/lost-task/
+unrequested-snapshot workflows PASS at 390px/1440px with simulated IPC, including
+failed final observation/retry, completed summary and absence of old mutation
+controls. Actual unsigned ARM64 iOS build PASS; IPA bundle, architecture, network
+usage description and absence of code signature inspected; digest retained in
+.lab/direct-proxmox/unsigned-ios-provisioned.json. No real provider/guest operation,
+credential access, signing change or signed iPhone runtime validation. No build or
+test remains live. Goal remains active; no roadmap completion claim.
+
+Next slice: streamline end-to-end provisioning approval/execution around the
+retained one-shot native stages, with a concrete complete target/effect review,
+visible progress, interruption recovery and no automatic uncertain-action replay.
+Then independent retained environment registry, recreation/deletion and recovery/
+cleanup, richer topology, iOS SSH secure unlock and actual provider/platform/
+release acceptance. Preserve definition/instance identity across lifecycle use.
+
 ## 2026-12-06 — Definition-requested provisioning snapshot (ADR 0117)
 
 Added optional postSnapshot after clean Cloud-Init and verified/no-packages stage.

@@ -13,7 +13,7 @@ const STORAGE: &str =
     "Cannot safely read or save action history. Actions are disabled until storage is available.";
 const INVALID: &str = "This action or task does not match the reviewed Proxmox machine.";
 const UNKNOWN: &str = "The outcome is unknown. Do not repeat this action. Check its task in Proxmox and attach the task ID to resume tracking.";
-const MAX_JOURNAL: u64 = 512 * 1024;
+const MAX_JOURNAL: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +94,7 @@ pub enum Phase {
     ResourcesConfigured,
     DiskConfigured,
     CloudInitConfigured,
+    Provisioned,
     Succeeded,
     Failed,
     Uncertain,
@@ -104,7 +105,11 @@ impl Phase {
     fn terminal(self) -> bool {
         matches!(
             self,
-            Self::Succeeded | Self::Failed | Self::Cancelled | Self::Acknowledged
+            Self::Provisioned
+                | Self::Succeeded
+                | Self::Failed
+                | Self::Cancelled
+                | Self::Acknowledged
         )
     }
 }
@@ -147,6 +152,10 @@ pub struct Operation {
     >,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     post_snapshot: Option<post_snapshot::PostSnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provisioned: Option<provisioned::Provisioned>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workflow: Option<Box<workflow::Workflow>>,
     // Not credentials. Bind unsubmitted reviews to this launch and connection.
     launch: String,
     connection: u64,
@@ -200,6 +209,7 @@ impl Operation {
                     | Phase::ResourcesConfigured
                     | Phase::DiskConfigured
                     | Phase::CloudInitConfigured
+                    | Phase::Provisioned
             ) || self.action == Action::Create)
             && self.resources.as_ref().is_none_or(|step| {
                 self.creation
@@ -211,6 +221,7 @@ impl Operation {
                             | Phase::ResourcesConfigured
                             | Phase::DiskConfigured
                             | Phase::CloudInitConfigured
+                            | Phase::Provisioned
                     )
             })
             && self.resources.as_ref().is_none_or(|step| {
@@ -220,11 +231,15 @@ impl Operation {
                         Phase::ResourcesConfigured
                             | Phase::DiskConfigured
                             | Phase::CloudInitConfigured
+                            | Phase::Provisioned
                     ))
             })
             && (!matches!(
                 self.phase,
-                Phase::ResourcesConfigured | Phase::DiskConfigured | Phase::CloudInitConfigured
+                Phase::ResourcesConfigured
+                    | Phase::DiskConfigured
+                    | Phase::CloudInitConfigured
+                    | Phase::Provisioned
             ) || self
                 .resources
                 .as_ref()
@@ -238,16 +253,17 @@ impl Operation {
                         Phase::ResourcesConfigured
                             | Phase::DiskConfigured
                             | Phase::CloudInitConfigured
+                            | Phase::Provisioned
                     )
                     && (step.phase == disk::DiskPhase::Applied)
                         == (matches!(
                             self.phase,
-                            Phase::DiskConfigured | Phase::CloudInitConfigured
+                            Phase::DiskConfigured | Phase::CloudInitConfigured | Phase::Provisioned
                         ))
             })
             && (!matches!(
                 self.phase,
-                Phase::DiskConfigured | Phase::CloudInitConfigured
+                Phase::DiskConfigured | Phase::CloudInitConfigured | Phase::Provisioned
             ) || self.disk.is_some())
             && self.cloud_init.as_ref().is_none_or(|step| {
                 self.creation
@@ -255,12 +271,13 @@ impl Operation {
                     .is_some_and(|creation| step.valid(creation))
                     && matches!(
                         self.phase,
-                        Phase::DiskConfigured | Phase::CloudInitConfigured
+                        Phase::DiskConfigured | Phase::CloudInitConfigured | Phase::Provisioned
                     )
                     && (step.phase == cloud_init::CloudInitPhase::Applied)
-                        == (self.phase == Phase::CloudInitConfigured)
+                        == matches!(self.phase, Phase::CloudInitConfigured | Phase::Provisioned)
             })
-            && (self.phase != Phase::CloudInitConfigured || self.cloud_init.is_some())
+            && (!matches!(self.phase, Phase::CloudInitConfigured | Phase::Provisioned)
+                || self.cloud_init.is_some())
             && self.packages.as_ref().is_none_or(|stage| {
                 self.creation
                     .as_ref()
@@ -281,7 +298,7 @@ impl Operation {
                         .is_some_and(|stage| stage.completed())
             })
             && self.first_start.as_ref().is_none_or(|stage| {
-                self.phase == Phase::CloudInitConfigured
+                matches!(self.phase, Phase::CloudInitConfigured | Phase::Provisioned)
                     && self
                         .cloud_init
                         .as_ref()
@@ -289,6 +306,12 @@ impl Operation {
                         .is_some_and(|regen| regen.verified())
                     && stage.valid(&self.target)
             })
+            && ((self.phase == Phase::Provisioned) == self.provisioned.is_some())
+            && self
+                .provisioned
+                .as_ref()
+                .is_none_or(|proof| proof.valid(self))
+            && self.workflow.as_ref().is_none_or(|flow| flow.valid(self))
             && self.name.len() <= 1024
             && self.note.len() <= 2048
             && self.config_digest.len() == 40
@@ -313,6 +336,8 @@ impl Operation {
 struct Saved {
     schema: u8,
     operations: Vec<Operation>,
+    #[serde(default)]
+    environments: Vec<environments::Environment>,
 }
 
 pub(super) struct Journal {
@@ -340,6 +365,10 @@ impl Journal {
         &self,
         update: impl FnOnce(&mut Vec<Operation>) -> Result<T, String>,
     ) -> Result<T, String> {
+        self.access(|saved| update(&mut saved.operations))
+    }
+
+    fn access<T>(&self, update: impl FnOnce(&mut Saved) -> Result<T, String>) -> Result<T, String> {
         let directory = self.directory.as_ref().ok_or(STORAGE)?;
         fs::create_dir_all(directory.parent().ok_or(STORAGE)?).map_err(|_| STORAGE)?;
         let mut builder = fs::DirBuilder::new();
@@ -382,8 +411,9 @@ impl Journal {
         let path = directory.join("journal.json");
         let mut saved = match fs::symlink_metadata(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Saved {
-                schema: 1,
+                schema: 4,
                 operations: Vec::new(),
+                environments: Vec::new(),
             },
             Err(_) => return Err(STORAGE.into()),
             Ok(metadata) => {
@@ -402,7 +432,9 @@ impl Journal {
                 serde_json::from_slice::<Saved>(&bytes).map_err(|_| STORAGE)?
             }
         };
-        if saved.schema != 1
+        if !matches!(saved.schema, 1..=4)
+            || (saved.schema == 1 && !saved.environments.is_empty())
+            || !environments::valid_registry(&saved.environments)
             || saved.operations.len() > 512
             || saved.operations.iter().any(|op| !op.validate())
         {
@@ -510,8 +542,24 @@ impl Journal {
                 }
             }
         }
-        let value = update(&mut saved.operations)?;
+        for op in &mut saved.operations {
+            if let Some(flow) = &mut op.workflow {
+                flow.recover(&self.launch);
+            }
+        }
+        for record in &mut saved.environments {
+            if let Some(attempt) = &mut record.deletion_attempt {
+                attempt.recover(&self.launch);
+            }
+        }
+        environments::capture(&saved.operations, &mut saved.environments)?;
+        saved.schema = 4;
+        let value = update(&mut saved)?;
         if saved.operations.len() > 512 || saved.operations.iter().any(|op| !op.validate()) {
+            return Err(STORAGE.into());
+        }
+        environments::capture(&saved.operations, &mut saved.environments)?;
+        if !environments::valid_registry(&saved.environments) {
             return Err(STORAGE.into());
         }
         let bytes = serde_json::to_vec(&saved).map_err(|_| STORAGE)?;
@@ -804,6 +852,8 @@ impl DirectProxmox {
             resources: None,
             disk: None,
             post_snapshot: None,
+            provisioned: None,
+            workflow: None,
             packages: None,
             first_start: None,
             cloud_init: None,
@@ -814,7 +864,9 @@ impl DirectProxmox {
     }
 
     fn save_review(&self, op: Operation) -> Result<Operation, String> {
-        self.journal.edit(|ops| {
+        self.journal.access(|saved| {
+            if saved.environments.iter().any(|r|r.source.endpoint==op.endpoint && r.source.target.vmid==op.target.vmid && r.deletion_attempt.as_ref().is_some_and(|a|a.blocks())) {return Err("This VM has an unresolved deletion attempt. Read its outcome before another action.".into());}
+            let ops=&mut saved.operations;
             if ops.len()>=512 { return Err("Action history is full. Clear completed history before starting another action.".into()); }
             if ops.iter().any(|other| other.endpoint==op.endpoint && (other.target==op.target || ((other.action==Action::Create || op.action==Action::Create) && other.target.vmid==op.target.vmid)) && !other.phase.terminal()) {
                 return Err("This machine already has an unfinished action. Read its status before continuing.".into());
@@ -838,7 +890,7 @@ impl DirectProxmox {
             created_at: now(), expires_at: now() + 120, upid: None,
             note: "Review the exact snapshot and explicitly accept loss of changes before restoration.".into(),
             config_digest: inspection.config_digest.clone(), snapshot: None, restore: Some(inspection),
-            data_loss_accepted: false, creation: None, creation_confirmed: false, resources: None, disk: None, cloud_init: None, first_start: None, packages: None, post_snapshot: None, launch: self.journal.launch.clone(), connection,
+            data_loss_accepted: false, creation: None, creation_confirmed: false, resources: None, disk: None, cloud_init: None, first_start: None, packages: None, post_snapshot: None, provisioned: None, workflow: None, launch: self.journal.launch.clone(), connection,
         };
         self.save_review(op)
     }
@@ -872,6 +924,8 @@ impl DirectProxmox {
             resources: None,
             disk: None,
             post_snapshot: None,
+            provisioned: None,
+            workflow: None,
             packages: None,
             first_start: None,
             cloud_init: None,
@@ -1026,6 +1080,9 @@ impl DirectProxmox {
         let provider = self.provider(connection)?;
         let endpoint = provider.endpoint.to_string();
         let op = self.journal.read(&endpoint, id)?;
+        if op.phase == Phase::Provisioned {
+            return Ok(op);
+        }
         if op.post_snapshot.is_some() {
             return self.read_post_snapshot(connection, id).await;
         }
@@ -1325,21 +1382,25 @@ pub async fn attach_proxmox_task(
         .attach_task(connection_id, operation_id, upid, confirmed)
         .await
 }
+impl DirectProxmox {
+    fn clear_history(&self, connection: u64, confirmed: bool) -> Result<(), String> {
+        if !confirmed {
+            return Err("Confirm clearing completed action history.".into());
+        }
+        let endpoint = self.provider(connection)?.endpoint.to_string();
+        self.journal.edit(|ops| {
+            ops.retain(|op| op.endpoint != endpoint || !op.phase.terminal());
+            Ok(())
+        })
+    }
+}
 #[tauri::command]
 pub fn clear_proxmox_history(
     state: tauri::State<'_, DirectProxmox>,
     connection_id: u64,
     confirmed: bool,
 ) -> Result<(), String> {
-    if !confirmed {
-        return Err("Confirm clearing completed action history.".into());
-    }
-    let provider = state.provider(connection_id)?;
-    let endpoint = provider.endpoint.to_string();
-    state.journal.edit(|ops| {
-        ops.retain(|op| op.endpoint != endpoint || !op.phase.terminal());
-        Ok(())
-    })
+    state.clear_history(connection_id, confirmed)
 }
 
 #[cfg(test)]
@@ -1389,3 +1450,11 @@ pub(crate) mod disk;
 pub(crate) mod cloud_init;
 
 pub(crate) mod post_snapshot;
+
+pub(crate) mod provisioned;
+
+pub(crate) mod workflow;
+
+pub(crate) mod environments;
+
+pub(crate) mod deletion;

@@ -25,7 +25,7 @@ pub struct CloudInitStep {
     pub(super) regeneration: Option<seed::regeneration::Regeneration>,
     digest: String,
     source_network: Option<String>,
-    network: String,
+    pub(super) network: String,
     guest_user: String,
     keys: Vec<String>,
     pub(super) expires_at: u64,
@@ -50,7 +50,7 @@ fn mac_address(value: &str) -> Option<String> {
     }
     Some(value.to_ascii_uppercase())
 }
-fn network_parts(value: &str) -> Option<(String, Option<bool>, String)> {
+pub(super) fn network_parts(value: &str) -> Option<(String, Option<bool>, String)> {
     let mut fields = value.split(',');
     let mac = mac_address(fields.next()?.strip_prefix("virtio=")?)?;
     let mut bridge = None;

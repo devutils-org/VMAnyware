@@ -32,3 +32,8 @@
   .direct-workspace .topbar-actions button { flex: 1; }
   .direct-filters { grid-template-columns: 1fr; gap: 0; }
 }
+
+.connect-screen.direct-workspace { gap: 24px; }
+.direct-environments { min-width: 0; width: 100%; }
+.connect-screen .direct-environments { max-width: 960px; }
+.direct-environments .mono { overflow-wrap: anywhere; }
