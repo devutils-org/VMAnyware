@@ -392,6 +392,17 @@ impl CreationReview {
         &self,
         provider: &crate::proxmox_direct::Provider,
     ) -> Result<Value, String> {
+        self.owned_clone_config_with_power(provider, "stopped")
+            .await
+    }
+    pub(in crate::proxmox_direct) async fn owned_clone_config_with_power(
+        &self,
+        provider: &crate::proxmox_direct::Provider,
+        expected_power: &str,
+    ) -> Result<Value, String> {
+        if !["stopped", "running"].contains(&expected_power) {
+            return Err("Unsupported expected power state.".into());
+        }
         let target = self.target();
         let config: Value = provider
             .get(
@@ -423,9 +434,11 @@ impl CreationReview {
                 .get("digest")
                 .and_then(Value::as_str)
                 .is_some_and(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            && provider.power(&target).await? == "stopped";
+            && provider.power(&target).await? == expected_power;
         if !valid {
-            return Err("The target is not the owned unlocked stopped clone.".into());
+            return Err(
+                "The target is not the owned unlocked clone in the expected power state.".into(),
+            );
         }
         Ok(object)
     }

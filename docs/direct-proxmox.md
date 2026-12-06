@@ -382,3 +382,139 @@ provider error bodies are not shown or retained. This does not read the attached
 ISO, regenerate Cloud-Init, start the VM or establish guest readiness. Separate seed
 regeneration and real guest checks remain required. See
 [ADR 0111](decisions/0111-direct-generated-seed-inspection.md).
+
+## Regenerate the reviewed Cloud-Init seed
+
+After successful preview inspection, choose Review seed regeneration. The app
+checks the same generated fingerprints again and shows a separate review with
+explicit consent. Regenerate reviewed seed sends one request for the stopped
+owned clone. Avoid concurrent changes in Proxmox: this endpoint offers no atomic
+configuration guard and no task ID. The app never starts the VM in this step.
+
+A successful acknowledgement is saved before checking previews again. Read seed
+regeneration result performs GET-only post-checks, including after app restart.
+Verified means Proxmox acknowledged the request and previews still matched; it
+does not prove attached ISO contents, guest boot or readiness. A read failure or
+mismatch keeps the acknowledged stage pending and never sends another PUT.
+
+If the reply is lost/unrecognized or the app stops before recording it, the
+result remains uncertain. Matching previews cannot resolve it because generated
+dumps do not inspect the attached seed. The app blocks another dispatch and
+instructs inspection rather than silently retrying. Unsubmitted reviews expire
+or can be cancelled; a fresh review resets consent. Explicit uncertain-attempt
+recovery remains a separate follow-up. See
+[ADR 0112](decisions/0112-direct-seed-regeneration.md).
+
+## First start after seed regeneration
+
+Once seed regeneration is acknowledged and verified, choose Review first start.
+The app checks the owned stopped clone and generated previews again against the
+retained regeneration fingerprints, displays the node/VMID and requires separate
+approval. Start reviewed clone records its intent before one target start request.
+Avoid concurrent Proxmox edits; this endpoint provides no atomic digest guard.
+
+The retained task must be a qmstart task for the target VM, not the source template.
+Read first-start task follows it by GET, including after app restart. Task OK plus
+an owned unchanged running clone with no pending settings records started. That
+still does not establish guest network, SSH, Cloud-Init completion or readiness.
+The unfinished creation remains retained and blocks conflicting local operations.
+
+A lost/unmatched reply never permits another start. Inspect the target in Proxmox
+and attach its matching qmstart UPID, verifying node/VMID/action/submission time
+with separate consent. The app checks its scope/time and reads the task before
+saving it. Known task post-checks may be read again; a failed task or missing-task
+uncertainty requires inspection and never triggers retry/cleanup. Unsubmitted
+reviews can be cancelled and expire after two minutes or restart. Seed inspection
+is blocked while first start is in progress or after it was dispatched. See
+[ADR 0113](decisions/0113-direct-first-start.md).
+
+## Observe guest networking and prepare SSH
+
+Once first start is verified, use Read guest network. The app reads QEMU guest-agent
+interfaces, checking ownership, running state and unchanged configuration before
+and after. The guest agent must already be installed/running, and its API reads
+must be permitted. It is not installed or enabled by this step.
+
+The app accepts one usable IPv4 host address from the exact retained interface MAC.
+Ambiguous addresses, wrong MAC, changed configuration or unavailable agent produce
+no SSH candidate. A failed refresh removes the previous address. Saved observations
+are historical and do not establish reachability, Cloud-Init completion or readiness.
+IPv6-only or ambiguous networks can still be inspected and entered manually in
+SSH sessions; automatic candidate selection currently supports one IPv4 address.
+
+Prepare guest SSH reads the address again, then opens the existing SSH screen with
+the fresh address, port 22 and retained default username. Compare the host-key
+fingerprint against the VM, explicitly approve trust and choose/unlock the matching
+private key. API token access never authorizes SSH trust or supplies that key. The
+phone needs a LAN/VPN route to the guest itself. No session is auto-authenticated.
+See [ADR 0114](decisions/0114-direct-guest-network-ssh-handoff.md).
+
+## Check Cloud-Init completion
+
+After first start, choose Review Cloud-Init check. Review the VM and fixed read-only
+command `/usr/bin/cloud-init status --format json`, then explicitly approve Run
+reviewed Cloud-Init check. This uses the guest-agent execution permission, separate
+from interface reads. No shell, arbitrary command or package installation is used.
+
+The app records its intent before one process dispatch, retains the PID and reads
+its status by GET. Reads resume after restart, never relaunch the command and stop
+at the fixed five-minute deadline. Missing/lost PID remains uncertain without retry;
+an expired review sends nothing. Only unsubmitted reviews can be cancelled.
+
+A clean observation requires exit 0, done status, complete stage timing and no
+fatal/recoverable errors, stderr, signal or truncated output. Raw output is not
+stored/shown. If the process exits while Cloud-Init is still working, a new check
+requires fresh review and consent. Read errors with a known PID allow another
+status read within the deadline; invalid output or missing PID needs inspection.
+
+Clean means Cloud-Init reported success at the saved observation time. SSH,
+package installation and full environment readiness remain separate work. See
+[ADR 0115](decisions/0115-direct-cloud-init-completion.md).
+
+## Install and independently verify definition packages
+
+After Cloud-Init is clean, choose Review definition packages. Review the exact
+saved declarations, VM and installation effects, then approve Install reviewed
+packages. Names may specify architecture and exact versions; execution refuses
+removal syntax and shell input. The app refreshes APT indexes and installs without
+removing packages, preserving existing configuration files. Maintainer scripts
+may change guest services. Agent execution permissions and repository access in
+the guest are required.
+
+Installation has one retained PID and a guest timeout. Read package process uses
+GET only, including after app restart. An exit-0 installation reaches awaiting
+verification, never verified by itself. Choose Verify installed packages to start
+a separate read-only dpkg-query process that checks each installed name and pinned
+version. Only its strict exit/output proof records verified. Both PIDs remain in
+history, while raw apt/query output is suppressed or discarded.
+
+The fixed workflow deadline is twenty minutes, including the wait for explicit
+verification; reads do not extend it. A lost PID, failure or expiry does not permit
+automatic retry/cleanup. Inspect the guest; explicit recovery remains separate work.
+If the definition requests no packages, Confirm no packages records a no-op and
+sends no package command. Package verification is historical evidence; SSH and full
+environment readiness remain separate. See
+[ADR 0116](decisions/0116-direct-definition-packages.md).
+
+## Honor the post-provisioning snapshot option
+
+After package verification (or a confirmed empty package set), choose Check
+provisioning snapshot. If the saved definition has snapshotAfterProvisioning=false,
+the app records not requested and sends no snapshot request. If true, it checks
+support and prepares a distinct disk-only snapshot review with a name derived
+from the retained instance ID. Review the VM/name/description and explicitly approve
+Create provisioning snapshot. RAM is excluded. No automatic snapshot overwrite,
+retry or cleanup occurs.
+
+Follow the target qmsnapshot task by GET, including after app restart. Task OK
+must be followed by complete matching snapshot metadata and stable owned/running
+configuration checks. Proxmox's expected parent/digest change is accepted only
+when every other config field matches the retained fingerprint; otherwise the
+stage stays uncertain. The accepted new digest then supports fresh network/SSH
+observations. Raw configuration is not stored or shown.
+
+Lost task replies require explicit target/name/time inspection and matching-task
+attachment; no new snapshot is sent. Requested failures remain a gate for final
+provisioning, rather than being silently ignored. Snapshot metadata does not prove
+application consistency, independent backup, restored contents or full environment
+readiness. See [ADR 0117](decisions/0117-direct-provisioning-snapshot.md).

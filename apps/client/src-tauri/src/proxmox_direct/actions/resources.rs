@@ -50,6 +50,10 @@ impl Provider {
     pub(super) async fn resource_config(&self, op: &Operation) -> Result<Value, String> {
         let creation = op.creation.as_ref().ok_or(INVALID)?;
         let config = creation.owned_clone_config(self).await?;
+        self.require_no_pending(op).await?;
+        Ok(config)
+    }
+    pub(super) async fn require_no_pending(&self, op: &Operation) -> Result<(), String> {
         let pending: Vec<Value> = self
             .get(
                 &[
@@ -80,7 +84,7 @@ impl Provider {
                 "Resolve pending configuration changes before continuing provisioning.".into(),
             );
         }
-        Ok(config)
+        Ok(())
     }
     async fn put_resources(&self, op: &Operation, step: &ResourceStep) -> Result<(), String> {
         let mut url = self.endpoint.clone();

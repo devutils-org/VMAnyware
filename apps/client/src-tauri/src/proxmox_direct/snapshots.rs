@@ -243,7 +243,7 @@ mod tests;
 
 // Explicit recursive ordering keeps the hash stable if serde_json preserve_order
 // is enabled by another workspace consumer. Values are never logged/returned.
-fn canonical(value: &serde_json::Value) -> serde_json::Value {
+pub(super) fn canonical(value: &serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Object(map) => {
             let ordered: std::collections::BTreeMap<_, _> = map.iter().collect();

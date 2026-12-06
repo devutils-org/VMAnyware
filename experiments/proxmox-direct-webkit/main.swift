@@ -5,6 +5,7 @@ import WebKit
 final class ResultHandler: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let result = message.body as? [String: Any] else { exit(1) }
+        if let progress = result["progress"] as? String { FileHandle.standardOutput.write(Data(("UI step: " + progress + "\n").utf8)); return }
         print(result["message"] as? String ?? "Invalid result")
         exit(result["ok"] as? Bool == true ? 0 : 1)
     }
@@ -26,5 +27,18 @@ window.title = "VMAnyware direct Proxmox UI fixture"
 window.contentView = webView
 window.orderBack(nil)
 webView.load(URLRequest(url: URL(string: CommandLine.arguments[1])!))
-DispatchQueue.main.asyncAfter(deadline: .now() + 30) { print("Direct UI check timed out"); exit(1) }
+// Drive test predicates from the host, like an external browser automation driver.
+// This does not trigger application refreshes or replace its polling timers.
+let driver = DispatchSource.makeTimerSource(queue: .main)
+driver.schedule(deadline: .now() + .milliseconds(50), repeating: .milliseconds(50))
+driver.setEventHandler { webView.evaluateJavaScript("if (window.__vmanywareUiPoll) window.__vmanywareUiPoll()", completionHandler: nil) }
+driver.resume()
+
+// Long creation scenarios traverse every earlier review and simulated polling step.
+DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+    webView.evaluateJavaScript("window.__vmanywareUiDiagnostic ? window.__vmanywareUiDiagnostic() : (window.__vmanywareUiStep || 'initial load')") { value, _ in
+        print("Direct UI check timed out at: \(value ?? "unknown")")
+        exit(1)
+    }
+}
 app.run()

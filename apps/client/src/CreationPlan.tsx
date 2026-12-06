@@ -1,3 +1,5 @@
+import type { PackageStage } from "./CreationPackages";
+import type { FirstStartStage } from "./CreationFirstStart";
 import { CreationCloudInit, type CloudInitStage } from "./CreationCloudInit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -7,7 +9,7 @@ import type { CreationOptions } from "./CreationResources";
 
 type Definition = { name: string; hash: string };
 type Mapping = { definitionName: string; definitionHash: string; node: string; templateVmid: number; targetVmid: number; storage: string; bridge: string; diskDevice: string; guestUser: string };
-type Review = { cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage; id: string; phase: string; note: string; upid: string | null; expiresAt: number; target: { vmid: number; node: string }; creation: { instanceId: string; planHash: string } };
+type Review = { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage; id: string; phase: string; note: string; upid: string | null; expiresAt: number; target: { vmid: number; node: string }; creation: { instanceId: string; planHash: string } };
 const blankAttestation = { imageVerified: false, defaultUserPasswordLocked: false, defaultUserNoAuthorizedKeys: false };
 type Plan = { planHash: string; inputs: { image: string; sourceDiskBytes: number; cloudInitDrive: string; resources: { cpu: number; memoryMiB: number; diskGiB: number }; request: Mapping }; unverified: string[] };
 
@@ -111,7 +113,7 @@ export function CreationPlan({ resources }: { resources: CreationOptions }) {
         <button type="button" className="primary" disabled={busy || !cloneConsent} onClick={() => void confirmClone()}>Clone reviewed VM {review.target.vmid}</button>
         <button type="button" disabled={busy} onClick={() => void cancelReview()}>Cancel saved creation review</button>
       </> : <>
-        {["cloned","resources_configured","disk_configured","cloud_init_configured"].includes(review.phase) ? <><p>Clone is stopped. Remaining environment configuration and readiness are pending.</p><CreationCpuMemory operation={review} connectionId={resources.connectionId} onUpdate={setReview} />{["resources_configured","disk_configured","cloud_init_configured"].includes(review.phase) && <CreationPrimaryDisk operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}{["disk_configured","cloud_init_configured"].includes(review.phase) && <CreationCloudInit operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}</> : <button type="button" disabled={busy} onClick={() => void readClone()}>Read clone task</button>}
+        {["cloned","resources_configured","disk_configured","cloud_init_configured"].includes(review.phase) ? <><p>{review.firstStart && !["review","cancelled"].includes(review.firstStart.phase) ? "See first-start status below. Guest readiness remains unverified." : "Clone is stopped. Remaining environment configuration and readiness are pending."}</p><CreationCpuMemory operation={review} connectionId={resources.connectionId} onUpdate={setReview} />{["resources_configured","disk_configured","cloud_init_configured"].includes(review.phase) && <CreationPrimaryDisk operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}{["disk_configured","cloud_init_configured"].includes(review.phase) && <CreationCloudInit operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}</> : <button type="button" disabled={busy} onClick={() => void readClone()}>Read clone task</button>}
         <p className="hint">The operation is retained in Action history. If the result is unknown, inspect Proxmox and attach the matching task ID there; do not clone again.</p>
       </>}
     </div>}

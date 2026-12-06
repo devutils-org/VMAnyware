@@ -8,7 +8,28 @@
   let restoreFlow = false;
   let snapshotCreation = false;
   const definitionsScenario = new URLSearchParams(location.search).get("scenario") === "definitions";
-  const seedScenario = new URLSearchParams(location.search).get("scenario") === "creation-cloud-init-seed";
+  const postSnapshotLost=new URLSearchParams(location.search).get("scenario")==="creation-post-snapshot-lost";
+  const postSnapshotSkipped=new URLSearchParams(location.search).get("scenario")==="creation-post-snapshot-skipped";
+  const postSnapshotScenario=postSnapshotLost||postSnapshotSkipped||new URLSearchParams(location.search).get("scenario")==="creation-post-snapshot";
+  let postSnapshotPosts=0, postSnapshotReviews=0, postSnapshotReads=0;
+  const postSnapshotTask=`UPID:pve:00000001:00000002:${Math.floor(Date.now()/1000).toString(16).padStart(8,"0")}:qmsnapshot:201:reader@pve!mobile:`;
+  const packagesLost=new URLSearchParams(location.search).get("scenario")==="creation-packages-lost";
+  const packagesEmpty=new URLSearchParams(location.search).get("scenario")==="creation-packages-empty";
+  const packagesScenario=postSnapshotScenario||packagesLost||packagesEmpty||new URLSearchParams(location.search).get("scenario")==="creation-packages";
+  let packageInstalls=0, packageVerifications=0, packageReviews=0, packageReads=0;
+  const cloudProbeLost=new URLSearchParams(location.search).get("scenario")==="creation-cloud-probe-lost";
+  const cloudProbeScenario=packagesScenario||cloudProbeLost||new URLSearchParams(location.search).get("scenario")==="creation-cloud-probe";
+  let cloudProbeExecs=0, cloudProbeReviews=0, cloudProbeReads=0;
+  const guestNetworkScenario = new URLSearchParams(location.search).get("scenario") === "creation-guest-network";
+  let guestNetworkReads=0, guestSshPreparations=0, failGuestNetwork=false;
+  const firstStartLost = new URLSearchParams(location.search).get("scenario") === "creation-first-start-lost";
+  const firstStartScenario = cloudProbeScenario || guestNetworkScenario || firstStartLost || new URLSearchParams(location.search).get("scenario") === "creation-first-start";
+  let firstStartPosts=0, firstStartReviews=0, firstStartTaskReads=0;
+  const firstStartTask=`UPID:pve:00000001:00000002:${Math.floor(Date.now()/1000).toString(16).padStart(8,"0")}:qmstart:201:reader@pve!mobile:`;
+  const regenerationLost = new URLSearchParams(location.search).get("scenario") === "creation-seed-regeneration-lost";
+  const regenerationScenario = firstStartScenario || regenerationLost || new URLSearchParams(location.search).get("scenario") === "creation-seed-regeneration";
+  let regenerationPuts = 0, regenerationReviews = 0;
+  const seedScenario = regenerationScenario || new URLSearchParams(location.search).get("scenario") === "creation-cloud-init-seed";
   let seedReads = 0, failSeed = false;
   const cloudScenario = seedScenario || new URLSearchParams(location.search).get("scenario") === "creation-cloud-init";
   let cloudPuts = 0, cloudReviews = 0;
@@ -66,6 +87,42 @@
     if (command === "confirm_proxmox_cpu_memory") {
       assert(args.confirmed === true && args.stepId === actionRecord.resources.id, "Resource update skipped exact stage consent");
       resourcePuts++; actionRecord.resources = { ...actionRecord.resources, phase: "uncertain" }; actionRecord.note = "CPU/memory update reply lost. Read settings; do not resend."; return { ...actionRecord };
+    }
+    if(command==="prepare_proxmox_post_snapshot") {assert(actionRecord.packages.phase==="verified"&&args.operationId===actionRecord.id,"Post snapshot lacked package verification");actionRecord.postSnapshot={id:`post-snapshot-${++postSnapshotReviews}`,phase:postSnapshotSkipped?"not_requested":"review",request:{name:"vma-"+"a".repeat(32),description:"VMAnyware instance "+"a".repeat(32)+"\nPost-provisioning disk snapshot"},createdAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+120,upid:null};return {...actionRecord};}
+    if(command==="cancel_proxmox_post_snapshot") {assert(args.stageId===actionRecord.postSnapshot.id&&actionRecord.postSnapshot.phase==="review","Post snapshot cancellation changed submitted stage");actionRecord.postSnapshot={...actionRecord.postSnapshot,phase:"cancelled"};return {...actionRecord};}
+    if(command==="confirm_proxmox_post_snapshot") {assert(args.stageId===actionRecord.postSnapshot.id&&args.confirmed,"Post snapshot skipped consent");postSnapshotPosts++;actionRecord.postSnapshot={...actionRecord.postSnapshot,phase:postSnapshotLost?"uncertain":"running",upid:postSnapshotLost?null:postSnapshotTask};return {...actionRecord};}
+    if(command==="attach_proxmox_post_snapshot_task") {assert(args.stageId===actionRecord.postSnapshot.id&&args.confirmed&&args.upid===postSnapshotTask,"Post snapshot attachment lost scoped consent");actionRecord.postSnapshot={...actionRecord.postSnapshot,phase:"running",upid:postSnapshotTask};return {...actionRecord};}
+    if(command==="prepare_proxmox_packages") {assert(actionRecord.firstStart.cloudProbe.phase==="clean"&&args.operationId===actionRecord.id,"Package review lost clean target");actionRecord.packages={id:`packages-${++packageReviews}`,phase:"review",declarations:packagesEmpty?[]:["build-essential","git=1:2.3-1"],expiresAt:Math.floor(Date.now()/1000)+120,deadline:null,installPid:null,verifyPid:null,observedAt:null};return {...actionRecord};}
+    if(command==="cancel_proxmox_packages") {assert(args.stageId===actionRecord.packages.id&&actionRecord.packages.phase==="review","Package cancellation changed submitted workflow");actionRecord.packages={...actionRecord.packages,phase:"cancelled"};return {...actionRecord};}
+    if(command==="confirm_proxmox_packages") {assert(args.stageId===actionRecord.packages.id&&args.confirmed,"Package installation skipped approval");if(packagesEmpty){actionRecord.packages={...actionRecord.packages,phase:"no_packages",observedAt:1700000000};}else{packageInstalls++;actionRecord.packages={...actionRecord.packages,phase:packagesLost?"uncertain_install":"installing",deadline:Math.floor(Date.now()/1000)+1200,installPid:packagesLost?null:43};}return {...actionRecord};}
+    if(command==="verify_proxmox_packages") {assert(args.stageId===actionRecord.packages.id&&args.confirmed&&actionRecord.packages.phase==="awaiting_verification","Verification lacked completed install/explicit approval");packageVerifications++;packageReads=0;actionRecord.packages={...actionRecord.packages,phase:"verifying",verifyPid:44};return {...actionRecord};}
+    if(command==="prepare_proxmox_cloud_probe") {assert(actionRecord.firstStart.phase==="started"&&args.operationId===actionRecord.id,"Cloud-Init probe lost started target");actionRecord.firstStart={...actionRecord.firstStart,cloudProbe:{id:`cloud-probe-${++cloudProbeReviews}`,phase:"review",expiresAt:Math.floor(Date.now()/1000)+120,deadline:null,pid:null,observedAt:null}};return {...actionRecord};}
+    if(command==="cancel_proxmox_cloud_probe") {assert(args.probeId===actionRecord.firstStart.cloudProbe.id&&actionRecord.firstStart.cloudProbe.phase==="review","Cloud-Init check cancelled a submitted process");actionRecord.firstStart={...actionRecord.firstStart,cloudProbe:{...actionRecord.firstStart.cloudProbe,phase:"cancelled"}};return {...actionRecord};}
+    if(command==="confirm_proxmox_cloud_probe") {assert(args.confirmed&&args.probeId===actionRecord.firstStart.cloudProbe.id,"Cloud-Init check skipped explicit review");cloudProbeExecs++;actionRecord.firstStart={...actionRecord.firstStart,cloudProbe:{...actionRecord.firstStart.cloudProbe,phase:cloudProbeLost?"uncertain":"pending",pid:cloudProbeLost?null:42,deadline:Math.floor(Date.now()/1000)+300}};return {...actionRecord};}
+    if(command==="read_proxmox_guest_network"||command==="prepare_proxmox_guest_ssh") {
+      assert(args.operationId===actionRecord.id&&actionRecord.firstStart.phase==="started","Guest network lost started target");guestNetworkReads++;
+      actionRecord.firstStart={...actionRecord.firstStart,guestNetwork:failGuestNetwork?undefined:{ipv4:command==="prepare_proxmox_guest_ssh"?"192.0.2.42":"192.0.2.41",interface:"ens18",mac:"02:00:00:00:04:01",observedAt:1700000000}};
+      actionRecord.note=failGuestNetwork?"Guest network could not be verified.":"Guest-agent IPv4 observed; SSH identity and readiness remain unverified.";
+      if(command==="prepare_proxmox_guest_ssh") {guestSshPreparations++;if(failGuestNetwork)throw "No freshly verified guest address is available.";return {operation:{...actionRecord},target:{host:"192.0.2.42",port:22,username:"debian",label:"kernel-lab · pve / 201"}};}
+      return {...actionRecord};
+    }
+    if(command==="prepare_proxmox_first_start") {
+      assert(actionRecord.cloudInit.regeneration.phase==="verified"&&args.operationId===actionRecord.id,"First start lacked verified regeneration");
+      actionRecord.firstStart={id:`first-start-${++firstStartReviews}`,phase:"review",expected:actionRecord.cloudInit.regeneration.expected,expiresAt:Math.floor(Date.now()/1000)+120,submittedAt:null,upid:null};return {...actionRecord};
+    }
+    if(command==="cancel_proxmox_first_start") {assert(args.stageId===actionRecord.firstStart.id&&actionRecord.firstStart.phase==="review","First-start cancellation changed submitted stage");actionRecord.firstStart={...actionRecord.firstStart,phase:"cancelled"};return {...actionRecord};}
+    if(command==="confirm_proxmox_first_start") {assert(args.confirmed&&args.stageId===actionRecord.firstStart.id,"First start lacked consent");firstStartPosts++;actionRecord.firstStart={...actionRecord.firstStart,phase:firstStartLost?"uncertain":"running",submittedAt:Math.floor(Date.now()/1000),upid:firstStartLost?null:firstStartTask};return {...actionRecord};}
+    if(command==="attach_proxmox_first_start_task") {assert(args.confirmed&&args.upid===firstStartTask&&args.stageId===actionRecord.firstStart.id,"First-start attachment lost scoped consent");actionRecord.firstStart={...actionRecord.firstStart,phase:"running",upid:firstStartTask};return {...actionRecord};}
+    if (command === "prepare_proxmox_seed_regeneration") {
+      assert(actionRecord.cloudInit.seed && args.operationId === actionRecord.id,"Regeneration lacked inspected creation");
+      actionRecord.cloudInit = { ...actionRecord.cloudInit, regeneration: { id:`seed-review-${++regenerationReviews}`,phase:"review",expected:actionRecord.cloudInit.seed,expiresAt:Math.floor(Date.now()/1000)+120 } }; return { ...actionRecord };
+    }
+    if (command === "cancel_proxmox_seed_regeneration") {
+      assert(args.stageId === actionRecord.cloudInit.regeneration.id && actionRecord.cloudInit.regeneration.phase === "review","Regeneration cancellation lost stage"); actionRecord.cloudInit = { ...actionRecord.cloudInit,regeneration:{...actionRecord.cloudInit.regeneration,phase:"cancelled"} }; return { ...actionRecord };
+    }
+    if (command === "confirm_proxmox_seed_regeneration") {
+      assert(args.confirmed && args.stageId === actionRecord.cloudInit.regeneration.id,"Regeneration skipped exact consent"); regenerationPuts++;
+      actionRecord.cloudInit = { ...actionRecord.cloudInit,regeneration:{...actionRecord.cloudInit.regeneration,phase:regenerationLost?"uncertain":"acknowledged"} }; return { ...actionRecord };
     }
     if (command === "inspect_proxmox_cloud_init_seed") {
       assert(args.operationId === actionRecord.id && actionRecord.phase === "cloud_init_configured", "Seed inspection lost configured target");
@@ -156,6 +213,31 @@
       return { ...actionRecord };
     }
     if (command === "read_proxmox_action") {
+      if(actionRecord.postSnapshot) {
+        if(actionRecord.postSnapshot.upid&&++postSnapshotReads>=2)actionRecord.postSnapshot={...actionRecord.postSnapshot,phase:"verified"};return {...actionRecord};
+      }
+
+      if(actionRecord.packages) {
+        if(++packageReads>=2&&actionRecord.packages.phase==="installing")actionRecord.packages={...actionRecord.packages,phase:"awaiting_verification"};
+        else if(packageReads>=2&&actionRecord.packages.phase==="verifying")actionRecord.packages={...actionRecord.packages,phase:"verified",observedAt:1700000000};
+        return {...actionRecord};
+      }
+
+      if(actionRecord.firstStart?.cloudProbe) {
+        if(actionRecord.firstStart.cloudProbe.pid&&++cloudProbeReads>=2)actionRecord.firstStart={...actionRecord.firstStart,cloudProbe:{...actionRecord.firstStart.cloudProbe,phase:"clean",observedAt:1700000000}};
+        return {...actionRecord};
+      }
+
+      if(actionRecord.firstStart) {
+        if(actionRecord.firstStart.upid&&++firstStartTaskReads>=2) actionRecord.firstStart={...actionRecord.firstStart,phase:"started"};
+        return {...actionRecord};
+      }
+
+      if (actionRecord.cloudInit?.regeneration) {
+        if (actionRecord.cloudInit.regeneration.phase === "acknowledged") actionRecord.cloudInit={...actionRecord.cloudInit,regeneration:{...actionRecord.cloudInit.regeneration,phase:"verified"}};
+        return { ...actionRecord };
+      }
+
       if (actionRecord.cloudInit) { actionRecord.phase = "cloud_init_configured"; actionRecord.cloudInit = { ...actionRecord.cloudInit, phase: "applied" }; return { ...actionRecord }; }
 
       if (actionRecord.disk?.upid) { if (++diskTaskReads >= 2) { actionRecord.phase = "disk_configured"; actionRecord.disk = { ...actionRecord.disk, phase: "applied" }; actionRecord.note = "Exact primary volume size observed; guest filesystem and remaining provisioning unverified."; } return { ...actionRecord }; }
@@ -175,11 +257,39 @@
     if (command === "cancel_proxmox_action") { actionRecord.phase = "cancelled"; return { ...actionRecord }; }
     throw new Error(`Unexpected command: ${command}`);
   } };
+  window.__vmanywareUiDiagnostic = () => JSON.stringify({ step: window.__vmanywareUiStep, probe: actionRecord?.firstStart?.cloudProbe?.phase, rendered: document.querySelector(".saved-creation-review .creation-cloud-probe")?.textContent, visibility: document.visibilityState });
   function assert(value, message) { if (!value) throw new Error(message); }
   const pause = () => new Promise(resolve => setTimeout(resolve, 25));
   async function wait(predicate, label) {
-    for (let i = 0; i < 250; i++) { if (predicate()) return; await pause(); }
-    throw new Error(`Timed out: ${label}`);
+    window.__vmanywareUiStep = label;
+    if (postSnapshotLost) window.webkit.messageHandlers.result.postMessage({ progress: label });
+    // Observe React commits directly; do not rely on a single timer promise while
+    // an isolated WebView is inactive. Host-driven checks also cover IPC counters.
+    return new Promise((resolve, reject) => {
+      let done = false, stableSince = 0;
+      const observer = new MutationObserver(check);
+      window.__vmanywareUiPoll = check;
+      const deadline = Date.now() + 10000;
+      const timeout = setTimeout(() => finish(new Error(`Timed out: ${label}; ${window.__vmanywareUiDiagnostic()}`)), 10000);
+      function finish(error) {
+        if (done) return; done = true;
+        observer.disconnect(); clearTimeout(timeout);
+        if (window.__vmanywareUiPoll === check) delete window.__vmanywareUiPoll;
+        error ? reject(error) : resolve();
+      }
+      function check() {
+        if (done) return;
+        try {
+          if (Date.now() > deadline) { finish(new Error(`Timed out: ${label}; ${window.__vmanywareUiDiagnostic()}`)); return; }
+          if (!predicate()) { stableSince = 0; return; }
+          if (!stableSince) stableSince = Date.now();
+          // Match an actual interaction after a committed frame/passive effects.
+          if (Date.now() - stableSince >= 50) finish();
+        } catch (error) { finish(error); }
+      }
+      observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      check();
+    });
   }
   function input(id, value) {
     const element = document.getElementById(id);
@@ -269,7 +379,7 @@
             assert(apply().disabled && resourcePuts === 0, "Resource review skipped consent");
             button("Cancel CPU/memory review"); await wait(() => scope().textContent.includes("cancelled"), "cancelled CPU review");
             button("Review CPU and memory"); await wait(() => apply(), "new CPU review"); assert(!scope().querySelector("input").checked, "CPU consent survived a new review");
-            scope().querySelector("input").click(); await pause(); button("Apply CPU and memory");
+            scope().querySelector("input").click(); await wait(() => !apply().disabled, "CPU consent enabled"); button("Apply CPU and memory");
             await wait(() => scope().textContent.includes("Read CPU/memory settings"), "unknown resource reply");
             button("Read CPU/memory settings"); await wait(() => scope().textContent.includes("CPU and memory verified"), "resource readback");
             assert(resourcePuts === 1 && confirmations === 1 && scope().textContent.includes("Remaining provisioning is incomplete"), "Resource reconciliation repeated mutation or claimed ready");
@@ -281,7 +391,7 @@
               assert(disk().textContent.includes("vm-201-disk-0") && disk().textContent.includes("4.0"), "Disk review lost exact volume/source size");
               button("Cancel disk review"); await wait(() => disk().textContent.includes("cancelled"), "cancelled disk review");
               button("Review primary disk"); await wait(() => expand(), "new disk review"); assert(!disk().querySelector("input").checked, "Disk consent survived new review");
-              disk().querySelector("input").click(); await pause(); button("Expand primary disk");
+              disk().querySelector("input").click(); await wait(() => !expand().disabled, "disk consent enabled"); button("Expand primary disk");
               await wait(() => disk().textContent.includes("Attach matching disk resize task"), "lost resize reply");
               const details = disk().querySelector("details"); details.open = true;
               const input = details.querySelector('input:not([type="checkbox"])'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,resizeTask); input.dispatchEvent(new Event("input",{bubbles:true})); await pause();
@@ -301,7 +411,7 @@
                 button("Review network and Cloud-Init"); await wait(() => applyCloud(),"fresh cloud review");
                 assert([...cloud().querySelectorAll("input")].every(input=>!input.checked),"Cloud consent survived new review");
                 cloud().querySelectorAll("input")[1].click(); await pause(); assert(applyCloud().disabled,"Cloud update accepted only settings consent");
-                cloud().querySelectorAll("input")[0].click(); await pause(); button("Apply network and Cloud-Init");
+                cloud().querySelectorAll("input")[0].click(); await wait(() => !applyCloud().disabled, "both Cloud-Init consents enabled"); button("Apply network and Cloud-Init");
                 await wait(() => cloud().textContent.includes("Read network/Cloud-Init settings"),"lost cloud reply");
                 button("Read network/Cloud-Init settings"); await wait(() => cloud().textContent.includes("settings verified"),"cloud readback");
                 assert(cloudPuts===1 && cloud().textContent.includes("readiness remain unverified"),"Cloud replayed or claimed guest readiness");
@@ -314,6 +424,101 @@
                   assert(!cloud().textContent.includes("Generated previews matched at") && !cloud().textContent.includes("Saved preview fingerprints"),"Failed seed refresh retained stale success");
                   failSeed=false; button("Inspect generated Cloud-Init previews"); await wait(()=>cloud().textContent.includes("Generated previews matched at"),"seed retry");
                   assert(seedReads===3 && cloudPuts===1 && resizePuts===1 && resourcePuts===1 && confirmations===1,"Seed inspection submitted a provider mutation");
+                  if (regenerationScenario) {
+                    button("Review seed regeneration");
+                    const scope = () => document.querySelector(".saved-creation-review .creation-seed-regeneration");
+                    const apply = () => [...scope().querySelectorAll("button")].find(button=>button.textContent==="Regenerate reviewed seed");
+                    await wait(()=>apply(),"regeneration review"); assert(apply().disabled && regenerationPuts===0,"Regeneration skipped consent");
+                    scope().querySelector("input").click(); await pause();
+                    button("Cancel seed regeneration review"); await wait(()=>scope().textContent.includes("cancelled"),"cancelled regeneration");
+                    button("Review seed regeneration"); await wait(()=>apply(),"new regeneration review"); assert(!scope().querySelector("input").checked,"Regeneration retained old consent");
+                    const details=scope().querySelector("details"); details.open=true; assert(details.textContent.includes("a".repeat(64)),"Regeneration lost reviewed hashes"); layout();
+                    scope().querySelector("input").click(); await pause(); button("Regenerate reviewed seed");
+                    if (regenerationLost) {
+                      await wait(()=>scope().textContent.includes("Regeneration outcome is unknown"),"uncertain regeneration");
+                      assert(!scope().querySelector("button") && !scope().textContent.includes("Proxmox acknowledged"),"Lost regeneration offered replay or claimed acknowledgement");
+                    } else {
+                      await wait(()=>scope().textContent.includes("Read seed regeneration result"),"acknowledged regeneration");
+                      button("Read seed regeneration result"); await wait(()=>scope().textContent.includes("Proxmox acknowledged regeneration"),"regeneration post-check");
+                      assert(scope().textContent.includes("guest boot and readiness remain unverified"),"Regeneration claimed readiness");
+                    }
+                    assert(regenerationPuts===1 && cloudPuts===1 && confirmations===1,"Regeneration replayed a mutation");
+                    if(firstStartScenario) {
+                      button("Review first start");const scope=()=>document.querySelector(".saved-creation-review .creation-first-start");
+                      const apply=()=>[...scope().querySelectorAll("button")].find(button=>button.textContent==="Start reviewed clone");
+                      await wait(()=>apply(),"first-start review");assert(apply().disabled&&firstStartPosts===0,"First start skipped consent");
+                      scope().querySelector("input").click();await pause();button("Cancel first-start review");await wait(()=>scope().textContent.includes("cancelled"),"cancelled first start");
+                      button("Review first start");await wait(()=>apply(),"fresh first-start review");assert(!scope().querySelector("input").checked,"First-start consent survived a new review");
+                      scope().querySelector("details").open=true;assert(scope().textContent.includes("VM 201")&&scope().textContent.includes("a".repeat(64)),"First start lost target/fingerprints");layout();
+                      scope().querySelector("input").click();await pause();setVisibility("hidden");button("Start reviewed clone");
+                      if(firstStartLost) {
+                        await wait(()=>scope().textContent.includes("Attach matching first-start task"),"lost first-start reply");
+                        const details=scope().querySelector("details");details.open=true;const input=details.querySelector('input:not([type="checkbox"])');
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,firstStartTask.replace(":201:",":999:"));input.dispatchEvent(new Event("input",{bubbles:true}));await pause();
+                        details.querySelector('input[type="checkbox"]').click();await pause();assert(details.querySelector("button").disabled,"Wrong target task was accepted");
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,firstStartTask);input.dispatchEvent(new Event("input",{bubbles:true}));await pause();assert(details.querySelector("button").disabled,"Changing task retained consent");
+                        details.querySelector('input[type="checkbox"]').click();await pause();button("Attach first-start task");
+                      }
+                      await wait(()=>scope().textContent.includes("First start: running"),"first-start running task");await new Promise(resolve=>setTimeout(resolve,2800));assert(firstStartTaskReads===0,"First-start polling ran while hidden");
+                      setVisibility("visible");await wait(()=>scope().textContent.includes("clone was observed running"),"first-start task and power");
+                      assert(firstStartPosts===1&&regenerationPuts===1&&confirmations===1&&scope().textContent.includes("readiness remain unverified"),"First start replayed or claimed ready");
+                      assert(!document.querySelector(".saved-creation-review").textContent.includes("Clone is stopped."),"Started creation still labelled stopped");
+                      if(cloudProbeScenario) {
+                        button("Review Cloud-Init check");const scope=()=>document.querySelector(".saved-creation-review .creation-cloud-probe");const apply=()=>[...scope().querySelectorAll("button")].find(button=>button.textContent==="Run reviewed Cloud-Init check");
+                        await wait(()=>apply(),"Cloud-Init check review");assert(apply().disabled&&cloudProbeExecs===0,"Probe skipped consent");assert(scope().textContent.includes("/usr/bin/cloud-init status --format json")&&scope().textContent.includes("five minutes"),"Probe lost command/deadline review");
+                        scope().querySelector("input").click();await pause();button("Cancel Cloud-Init check review");await wait(()=>scope().textContent.includes("cancelled"),"cancelled cloud probe");button("Review Cloud-Init check");await wait(()=>apply(),"fresh cloud probe review");assert(!scope().querySelector("input").checked,"Probe consent survived new review");
+                        scope().querySelector("input").click();await wait(()=>!apply().disabled,"probe consent enabled");button("Run reviewed Cloud-Init check");
+                        if(cloudProbeLost) {await wait(()=>scope().textContent.includes("No process ID was safely retained"),"unknown probe PID");assert(!scope().querySelector("button"),"Lost PID offered retry/new process");}
+                        else {
+                          const read=()=>[...scope().querySelectorAll("button")].find(button=>button.textContent==="Read Cloud-Init check");
+                          await wait(()=>scope().textContent.includes("PID 42")&&read()&&!read().disabled,"retained probe PID and read control");button("Read Cloud-Init check");await wait(()=>cloudProbeReads>=1,"first PID status");
+                          await wait(()=>scope().textContent.includes("Cloud-Init reported done")||(read()&&!read().disabled),"next PID read control");if(!scope().textContent.includes("Cloud-Init reported done"))button("Read Cloud-Init check");
+                          await wait(()=>scope().textContent.includes("Cloud-Init reported done"),"strict clean result");assert(scope().textContent.includes("Historical observation")&&scope().textContent.includes("readiness remain unverified"),"Probe claimed full readiness");
+                        }
+                        if(packagesScenario) {
+                          button("Review definition packages");const scope=()=>document.querySelector(".saved-creation-review .creation-packages");const apply=()=>[...scope().querySelectorAll("button")].find(button=>button.textContent===(packagesEmpty?"Confirm no packages":"Install reviewed packages"));
+                          await wait(()=>apply(),"package review");assert(apply().disabled&&packageInstalls===0,"Packages skipped consent");assert(scope().textContent.includes(packagesEmpty?"requests no packages":"git=1:2.3-1"),"Package review lost exact declarations");
+                          scope().querySelector("input").click();await pause();button("Cancel package review");await wait(()=>scope().textContent.includes("cancelled"),"cancelled packages");button("Review definition packages");await wait(()=>apply(),"fresh package review");assert(!scope().querySelector("input").checked,"Package consent survived a new review");scope().querySelector("input").click();await wait(()=>!apply().disabled,"package consent enabled");button(packagesEmpty?"Confirm no packages":"Install reviewed packages");
+                          if(packagesEmpty){await wait(()=>scope().textContent.includes("Confirmed no-op"),"empty package no-op");assert(packageInstalls===0&&packageVerifications===0,"Empty packages ran a process");}
+                          else if(packagesLost){await wait(()=>scope().textContent.includes("uncertain_install"),"unknown install PID");assert(!scope().querySelector("button"),"Lost package PID offered retry");}
+                          else {
+                            const read=()=>[...scope().querySelectorAll("button")].find(button=>button.textContent==="Read package process");await wait(()=>read()&&!read().disabled,"install status control");button("Read package process");await wait(()=>packageReads>=1,"install PID read");await wait(()=>scope().textContent.includes("Verify installed packages")||(read()&&!read().disabled),"next install read");if(!scope().textContent.includes("Verify installed packages"))button("Read package process");
+                            await wait(()=>scope().textContent.includes("Verify installed packages"),"install exit without proof");assert(packageVerifications===0&&!scope().textContent.includes("Separate installed-state verification confirmed"),"Installation exit claimed package proof or auto-verified");
+                            await wait(()=>[...scope().querySelectorAll("button")].some(button=>button.textContent==="Verify installed packages"&&!button.disabled),"verification control");button("Verify installed packages");await wait(()=>read()&&!read().disabled,"verification PID control");button("Read package process");await wait(()=>packageReads>=1,"verification PID read");await wait(()=>scope().textContent.includes("Separate installed-state verification confirmed")||(read()&&!read().disabled),"next verification read");if(!scope().textContent.includes("Separate installed-state verification confirmed"))button("Read package process");await wait(()=>scope().textContent.includes("Separate installed-state verification confirmed"),"independent package proof");assert(packageVerifications===1&&scope().textContent.includes("full environment readiness remain unverified"),"Verification repeated or claimed full readiness");
+                          }
+                          if(postSnapshotScenario) {
+                            button("Check provisioning snapshot");const scope=()=>document.querySelector(".saved-creation-review .creation-post-snapshot");
+                            if(postSnapshotSkipped){await wait(()=>scope().textContent.includes("does not request a provisioning snapshot"),"unrequested snapshot");assert(postSnapshotPosts===0&&!scope().querySelector("button"),"Unrequested snapshot offered mutation");}
+                            else {
+                              const apply=()=>[...scope().querySelectorAll("button")].find(button=>button.textContent==="Create provisioning snapshot");await wait(()=>apply(),"provisioning snapshot review");assert(apply().disabled&&postSnapshotPosts===0,"Post snapshot skipped consent");assert(scope().textContent.includes("vma-"+"a".repeat(32))&&scope().textContent.includes("No RAM"),"Post snapshot lost identity/scope");
+                              scope().querySelector("input").click();await pause();button("Cancel provisioning snapshot review");await wait(()=>scope().textContent.includes("cancelled"),"cancelled post snapshot");button("Check provisioning snapshot");await wait(()=>apply(),"fresh post snapshot review");assert(!scope().querySelector("input").checked,"Snapshot consent survived review");scope().querySelector("input").click();await wait(()=>!apply().disabled,"snapshot consent enabled");button("Create provisioning snapshot");
+                              if(postSnapshotLost){await wait(()=>scope().textContent.includes("Attach matching provisioning snapshot task"),"lost post snapshot reply");const details=scope().querySelector("details");details.open=true;const input=details.querySelector('input:not([type="checkbox"])');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,postSnapshotTask);input.dispatchEvent(new Event("input",{bubbles:true}));await pause();assert(details.querySelector("button").disabled,"Snapshot task attachment skipped consent");details.querySelector('input[type="checkbox"]').click();await wait(()=>!details.querySelector("button").disabled,"post snapshot attachment consent");button("Attach provisioning snapshot task");}
+                              const read=()=>[...scope().querySelectorAll("button")].find(button=>button.textContent==="Read provisioning snapshot task");await wait(()=>read()&&!read().disabled,"post snapshot task control");button("Read provisioning snapshot task");await wait(()=>postSnapshotReads>=1,"snapshot task read");await wait(()=>scope().textContent.includes("independently observed")||(read()&&!read().disabled),"next snapshot read control");if(!scope().textContent.includes("independently observed"))button("Read provisioning snapshot task");await wait(()=>scope().textContent.includes("independently observed"),"snapshot readback");assert(postSnapshotPosts===1&&scope().textContent.includes("full readiness remain unverified"),"Snapshot replayed or claimed ready");
+                            }
+                            assert(packageInstalls===1&&packageVerifications===1&&firstStartPosts===1,"Snapshot workflow repeated earlier steps");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Post snapshot React/WebKit ${innerWidth}px: definition gate, ${postSnapshotSkipped?"no-request without mutation":postSnapshotLost?"scoped lost-task attachment":"consent/reset/cancel and one task"}, independent readback and readiness limits pass.`});return;
+                          }
+                          assert(packageInstalls===(packagesEmpty?0:1)&&cloudProbeExecs===1&&firstStartPosts===1,"Package workflow replayed earlier commands");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Packages React/WebKit ${innerWidth}px: exact review, consent/reset/cancel, ${packagesEmpty?"explicit empty no-op":packagesLost?"lost installation PID without retry":"one installation and separately approved verification"}, no full-ready claim pass.`});return;
+                        }
+                        assert(cloudProbeExecs===1&&firstStartPosts===1&&regenerationPuts===1,"Probe replayed a command or VM mutation");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Cloud-Init probe React/WebKit ${innerWidth}px: fixed-command review, consent/reset/cancel, one execution, ${cloudProbeLost?"lost PID without replay":"retained PID GET-only clean observation"} and remaining-readiness limit pass.`});return;
+                      }
+                      if(guestNetworkScenario) {
+                        const network=()=>document.querySelector(".saved-creation-review .creation-guest-network");
+                        button("Read guest network");await wait(()=>network().textContent.includes("192.0.2.41"),"MAC-bound guest address");assert(network().textContent.includes("reachability and readiness are unverified"),"Address claimed reachability/readiness");
+                        failGuestNetwork=true;button("Read guest network");await wait(()=>network().textContent.includes("could not be verified"),"failed network refresh");assert(!network().textContent.includes("192.0.2.41")&&!network().textContent.includes("Prepare guest SSH"),"Failed refresh retained SSH candidate");
+                        failGuestNetwork=false;button("Read guest network");await wait(()=>network().textContent.includes("192.0.2.41"),"restored network observation");
+                        failGuestNetwork=true;button("Prepare guest SSH");await wait(()=>network().textContent.includes("No freshly verified"),"SSH fresh-read refusal");assert(!network().textContent.includes("192.0.2.41"),"Failed SSH preparation retained old address");
+                        failGuestNetwork=false;button("Read guest network");await wait(()=>network().textContent.includes("192.0.2.41"),"network before SSH handoff");button("Prepare guest SSH");
+                        await wait(()=>document.querySelector(".direct-ssh .trust-card"),"fresh-address host-key review");
+                        assert(document.getElementById("direct-ssh-host").value==="192.0.2.42"&&document.getElementById("direct-ssh-port").value==="22"&&document.getElementById("direct-ssh-user").value==="debian","SSH handoff reused stale address or wrong username");
+                        const trust=document.querySelector(".direct-ssh .trust-card");assert(!trust.querySelector('input[type="checkbox"]').checked&&trust.querySelector("button").disabled,"Handoff restored trust consent");
+                        assert(guestNetworkReads===6&&guestSshPreparations===2&&firstStartPosts===1&&regenerationPuts===1,"Network/SSH preparation changed provider state");
+                        layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Guest network React/WebKit ${innerWidth}px: MAC-bound observation, stale-result clearing, fresh SSH refusal/re-read, current address/user handoff and explicit host-key trust pass.`});return;
+                      }
+                      layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`First start React/WebKit ${innerWidth}px: reviewed target/hashes, consent/reset/cancel, one POST, ${firstStartLost?"lost-reply task attachment":"known task"}, hidden/visible GET polling and started-not-ready wording pass.`});return;
+                    }
+
+                    layout(); window.webkit.messageHandlers.result.postMessage({ok:true,message:`Seed regeneration React/WebKit ${innerWidth}px: preview hashes, explicit consent, cancel/reset, one write, ${regenerationLost?"uncertainty without replay":"acknowledgement plus GET post-check"} and remaining guest proof pass.`}); return;
+                  }
                   layout(); window.webkit.messageHandlers.result.postMessage({ok:true,message:`Cloud-Init seed React/WebKit ${innerWidth}px: read-only preview, fingerprints, historical wording, failed-read stale-result clearing, retry and no mutation pass.`}); return;
                 }
                 layout(); window.webkit.messageHandlers.result.postMessage({ok:true,message:`Creation Cloud-Init React/WebKit ${innerWidth}px: reviewed network/user/keys, two consents, cancel/reset, one update, lost-reply readback and guest-proof limit pass.`}); return;

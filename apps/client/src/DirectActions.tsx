@@ -1,3 +1,5 @@
+import type { PackageStage } from "./CreationPackages";
+import type { FirstStartStage } from "./CreationFirstStart";
 import { CreationCloudInit, type CloudInitStage } from "./CreationCloudInit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CreationCpuMemory, type ResourceStage } from "./CreationCpuMemory";
@@ -5,7 +7,7 @@ import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
 import { invoke } from "@tauri-apps/api/core";
 
 export type DirectActionRequest = { target: { node: string; vmid: number; type: "qemu" | "lxc" }; action: "start" | "shutdown" | "snapshot" | "restore"; snapshotName?: string; snapshot?: { name: string; description: string } };
-type Operation = { cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage } & Omit<DirectActionRequest, "snapshot" | "action"> & { action: DirectActionRequest["action"] | "create"; id: string; endpoint: string; name: string; phase: "review" | "submitting" | "running" | "cloned" | "resources_configured" | "disk_configured" | "cloud_init_configured" | "succeeded" | "failed" | "uncertain" | "cancelled" | "acknowledged"; createdAt: number; expiresAt: number; upid: string | null; note: string; snapshot?: { request: { name: string; description: string }; power: string }; restore?: { snapshot: { name: string; description: string; createdAt: number } }; creation?: { instanceId: string; planHash: string; inputs?: { request: { templateVmid: number } } } };
+type Operation = { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage } & Omit<DirectActionRequest, "snapshot" | "action"> & { action: DirectActionRequest["action"] | "create"; id: string; endpoint: string; name: string; phase: "review" | "submitting" | "running" | "cloned" | "resources_configured" | "disk_configured" | "cloud_init_configured" | "succeeded" | "failed" | "uncertain" | "cancelled" | "acknowledged"; createdAt: number; expiresAt: number; upid: string | null; note: string; snapshot?: { request: { name: string; description: string }; power: string }; restore?: { snapshot: { name: string; description: string; createdAt: number } }; creation?: { instanceId: string; planHash: string; inputs?: { request: { templateVmid: number } } } };
 const terminal = (operation: Operation) => ["succeeded", "failed", "cancelled", "acknowledged"].includes(operation.phase);
 const actionLabel = (action: Operation["action"]) => action === "create" ? "Create environment" : action === "start" ? "Start" : action === "snapshot" ? "Create snapshot of" : action === "restore" ? "Restore" : "Shut down";
 

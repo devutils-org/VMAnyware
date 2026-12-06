@@ -21,6 +21,8 @@ pub struct CloudInitStep {
     pub(super) seed: Option<seed::SeedInspection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     seed_check: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) regeneration: Option<seed::regeneration::Regeneration>,
     digest: String,
     source_network: Option<String>,
     network: String,
@@ -32,10 +34,8 @@ pub struct CloudInitStep {
     confirmed: bool,
     default_user_confirmed: bool,
 }
-fn network_parts(value: &str) -> Option<(String, Option<bool>, String)> {
-    let mut fields = value.split(',');
-    let mac = fields.next()?.strip_prefix("virtio=")?;
-    let bytes = mac
+fn mac_address(value: &str) -> Option<String> {
+    let bytes = value
         .split(':')
         .map(|part| {
             if part.len() == 2 {
@@ -48,6 +48,11 @@ fn network_parts(value: &str) -> Option<(String, Option<bool>, String)> {
     if bytes.len() != 6 || bytes[0] & 1 != 0 || bytes.iter().all(|byte| *byte == 0) {
         return None;
     }
+    Some(value.to_ascii_uppercase())
+}
+fn network_parts(value: &str) -> Option<(String, Option<bool>, String)> {
+    let mut fields = value.split(',');
+    let mac = mac_address(fields.next()?.strip_prefix("virtio=")?)?;
     let mut bridge = None;
     let mut firewall = None;
     let mut names = std::collections::HashSet::new();
@@ -77,7 +82,7 @@ fn network_parts(value: &str) -> Option<(String, Option<bool>, String)> {
             _ => return None,
         }
     }
-    Some((mac.to_ascii_uppercase(), firewall, bridge?))
+    Some((mac, firewall, bridge?))
 }
 fn encode(value: &str) -> String {
     let mut out = String::new();
@@ -116,6 +121,10 @@ impl CloudInitStep {
             && self.seed.as_ref().is_none_or(|seed| {
                 self.phase == CloudInitPhase::Applied && self.seed_check.is_some() && seed.valid()
             })
+            && self
+                .regeneration
+                .as_ref()
+                .is_none_or(|stage| self.phase == CloudInitPhase::Applied && stage.valid())
             && self.digest.len() == 40
             && self.digest.bytes().all(|byte| byte.is_ascii_hexdigit())
             && source_matches
@@ -321,6 +330,7 @@ impl DirectProxmox {
         let step = CloudInitStep {
             id: uuid::Uuid::new_v4().to_string(),
             phase: CloudInitPhase::Review,
+            regeneration: None,
             seed: None,
             seed_check: None,
             digest: config

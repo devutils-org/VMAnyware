@@ -1,5 +1,311 @@
 # VMAnyware — current state
 
+## 2026-12-06 — Definition-requested provisioning snapshot (ADR 0117)
+
+Added optional postSnapshot after clean Cloud-Init and verified/no-packages stage.
+Read the immutable lifecycle flag: false records not_requested with no snapshot;
+true requires owned unchanged running configuration, QMP/no-pending state, feature/
+name/incomplete-snapshot preflight and separate target-specific review/consent.
+Derive vma-<instance UUID> name and marker-bound description. Persist dispatch
+before one fixed disk-only target snapshot POST, accept only target qmsnapshot
+UPID. Lost/wrong replies and interrupted markers never replay; explicit target/
+action/time-scoped attachment reads the task after separate operator consent.
+Unsubmitted reviews expire/cancel; known tasks recover by GET after restart.
+
+Verified upstream Proxmox AbstractConfig snapshot commit writes parent, and Qemu
+snapshot API returns qmsnapshot tasks with no digest parameter. Retain a recursively
+canonicalized current-config SHA-256 excluding only digest/parent, never raw config.
+Task OK additionally requires owned unlocked running target/no pending settings,
+parent exactly the requested name, every other config field unchanged, matching
+complete named disk-only snapshot/description/time and stable config around the
+observation. Only verified evidence authorizes the new post-snapshot digest for
+later network/SSH guards. Earlier fingerprints stay historical; arbitrary config
+changes cannot advance. Missing/RAM/incomplete snapshots and changed config remain
+uncertain. No atomic capture/guest-content/restore/application-consistency/backup
+or full-ready claim. Outer creation stays nonterminal. Shared creation/history UI
+exposes flag/identity/consent/cancel, scoped attachment and visible GET-only polling.
+
+Verification: 6 initial focused native/parser tests PASS (297 unrelated filtered),
+then 81 affected direct-action tests PASS (222 filtered) because shared running
+ownership digest, journal recovery/validation/constructors/newest-stage reads
+changed. Added package-prerequisite/changed-review/expiry and stale-UPID-time checks;
+all 7 post-snapshot filters PASS (297 filtered). Coverage includes true/false
+canonical flag, exact disk-only POST, one concurrent dispatch, restart, lost/wrong
+task recovery without replay, expected parent/digest transition and fresh network
+read afterward, changed non-parent fields, missing/RAM/incomplete snapshots, task
+failure secrecy, cancel and interrupted-before-POST markers. Strict client lib/
+tests Clippy, rustfmt, frontend typecheck/build, 143-command ACL and diff review PASS.
+Actual focused React/WebKit normal/lost-task/unrequested scenarios PASS at 390px/
+1440px with simulated IPC. The isolated renderer's JS-timer waits stalled despite
+correct rendered cancellation; native diagnostic confirmed state/DOM already
+matched. Fixture predicates now use DOM observation plus a host-driven read-only
+poll with committed-state settling, a 60-second host bound and step diagnostics.
+No product polling timers/actions or mobile lifecycle evidence changed. Re-ran
+all three affected UI scenarios with that driver successfully. Actual unsigned
+ARM64 iPhone build PASS; IPA architecture/bundle/network description inspected,
+digest in .lab/direct-proxmox/unsigned-ios-post-snapshot.json. No real provider/
+guest access, personal credential access, signed device launch or actual snapshot.
+No build/test is live. User requested this ADR 0112–0117 checkpoint be committed
+and pushed on codex/home-proxmox-ios. Goal stays active.
+
+Next slice: final retained provisioning observation/terminal provisioned state,
+requiring all retained checks and the requested snapshot gate plus fresh owned
+running/MAC-bound network evidence. Keep provisioning evidence distinct from SSH
+and full readiness, and preserve definition/instance identity after lifecycle use.
+Then streamline end-to-end approval/execution, retained environment list,
+recreation/deletion, uncertain-attempt recovery/cleanup, richer topology, iOS SSH
+secure unlock and actual provider/platform/release acceptance gates.
+
+## 2026-12-06 — Reviewed packages and independent installed-state verification (ADR 0116)
+
+Added optional root packages workflow after retained clean Cloud-Init. Review exact
+canonical definition declarations, stricter literal Debian execution grammar,
+owned unchanged running clone/QMP/no-pending state and target-specific consent.
+Separate UUID/launch/connection/two-minute expiry. Empty declarations require an
+explicit confirmed no_packages/no-op, with no guest package process or invented
+install proof. No dependency or definition/schema change.
+
+Nonempty confirmation persists submitting_install plus fixed twenty-minute deadline
+before one fixed agent process: bounded noninteractive apt update/install with
+lock wait, force-confold/no-remove/no-install-recommends. Declarations remain argv,
+never script interpolation. Fixed shell suppresses raw repository/maintainer output;
+guest timeout is 900 seconds plus kill grace. Preserve installation PID and recover
+by GET only. Exit 0 records awaiting_verification, not verified. A separate explicit
+Verify installed packages action persists submitting_verify before one bounded
+read-only dpkg-query process. Require each literal installed name and pinned version;
+only exact sentinel/exit-0/no-signal/stderr/truncation proof records verified, with
+both PIDs and observation time retained. No raw apt/query output stored or shown.
+
+Each process is one-shot. Lost replies/invalid PID/interrupted markers stay uncertain
+without replay or PID guessing. Known PID reads may retry within original deadline;
+failed output/exit stops without automatic cleanup. Expiry never extends on reads,
+late reads cannot regress terminal stages and unsubmitted reviews cancel on restart.
+Verification after reconnect still needs explicit action/current target guard.
+Shared creation/history UI exposes declarations/effects/consent/cancel, both PIDs,
+deadline, separate verification, visible GET-only polling and empty no-op. Outer
+creation stays nonterminal; packages do not establish SSH/full readiness.
+
+Verification: 5 new generated-local-HTTPS package scenarios PASS, plus 3 focused
+command/parser/safe-script tests PASS (294 unrelated filtered for that unit filter).
+Coverage includes two concurrent one-shot dispatches, independent verification
+required after install exit, both PID restart recovery, lost install/verify reply
+without replay, failed install/exit-0 wrong proof, raw-output secrecy, canonical
+empty package set with no process, cancellation/changed target/restart marker and
+deadline refusal. Grammar/argv tests cover architecture/version/removal/injection;
+local sh -n parses fixed scripts, and zero-argument verification emits the exact
+sentinel without dpkg-query. No local apt command is executed. Broadened to affected
+direct actions because operation journal/recovery/constructors/newest-stage reads
+changed: 75 tests PASS (222 unrelated filtered). Final strict client lib/tests
+Clippy, rustfmt, frontend typecheck/build, 139-command ACL and diff review PASS.
+Actual focused React/WebKit install-plus-separate-verification, lost-install-PID
+and empty-set scenarios PASS at 390px/1440px with simulated IPC, including exact
+versions, consent/reset/cancel, process counts and no full-ready claim. Actual
+unsigned ARM64 iPhone build PASS; IPA architecture/bundle/network description
+inspected, digest in .lab/direct-proxmox/unsigned-ios-packages.json. No signed iPhone
+runtime, actual provider/guest access, personal credential access or real package
+installation. No check remains live. Changes remain local after 1a0caae.
+
+Next slice: final retained provisioning observation, distinguishing configured/
+Cloud-Init-clean/package-verified from SSH/full readiness; preserve the requested
+post-provisioning snapshot gate. Then streamline the complete approved workflow,
+retained environment list, recreation/deletion, uncertain-attempt recovery/cleanup,
+richer topology, SSH/iOS secure unlock and actual provider/platform/release gates.
+The original standalone objective remains active and unfinished.
+
+## 2026-12-06 — Reviewed bounded Cloud-Init completion check (ADR 0115)
+
+Added optional cloudProbe substage to the verified first-start record. Prepare/
+confirm recheck owned unchanged running clone, QMP/no-pending state and agent
+network availability. Distinct UUID/launch/connection/two-minute review and explicit
+node/VMID command consent. Persist submitting and fixed five-minute deadline before
+one JSON POST for /usr/bin/cloud-init status --format json: no shell, arbitrary
+command/input, private key or package mutation. Retain validated positive PID;
+GET-only status recovery checks target/config before and after without resetting
+deadline. Unknown/lost/invalid PID and interrupted markers never replay.
+
+Strict status parsing requires exited/exitcode/signal/truncation/stderr consistency,
+64 KiB output bound, done/extended done, exit 0, no fatal/recoverable errors globally
+or in any stage, and all four stages with valid finite timing. Persist only PID,
+phase/deadline and clean observation time, never raw output. Pending process stays
+pending. Valid exited not-finished status records waiting_cloud_init; only a fresh
+review/consent can execute another check. Invalid completed output records failed;
+read/guard failure stays uncertain, known PID may be read within original deadline.
+Unsubmitted reviews cancel on expiry/restart, interrupted dispatch stays uncertain,
+expired active checks time out, and clean/failure cannot regress. Outer creation
+remains nonterminal; Cloud-Init clean is not SSH/package/full readiness proof.
+Shared creation/history UI exposes fixed command/target, consent/cancel, PID/deadline,
+visible-only GET polling, historical clean limits and no lost-PID resend.
+
+Verification: 6 focused generated-local-HTTPS/parser tests PASS (283 unrelated
+filtered), covering exact fixed-command JSON/target, consent/concurrent one-shot
+execution, PID/restart recovery, lost/invalid PID without replay, dirty/truncated/
+not-finished outcomes, deadline/no extra read, cancellation/review restart and
+interrupted-before-POST markers. Strict parser covers signals/stderr/flags/nonzero
+exit, warnings, incomplete/invalid stages/timing and output bounds. Broadened to
+direct actions because shared journal recovery/validation and newest-stage reads
+changed: 67 tests PASS (222 unrelated filtered). Final strict client lib/tests
+Clippy, rustfmt, frontend typecheck/build, 135-command ACL and diff review PASS.
+Actual focused React/WebKit success and lost-PID scenarios PASS at 390px/1440px
+with simulated IPC, including command/deadline review, consent/reset/cancel, one
+execution, retained-PID GET-only observation versus uncertainty without retry,
+and no full-ready claim. Initial fixture clicked a disabled read button while its
+async state update completed; explicit enabled-state waits corrected the driver
+and both scenarios then passed. Actual unsigned ARM64 iPhone build PASS; inspected
+IPA architecture/bundle/network description and recorded digest in
+.lab/direct-proxmox/unsigned-ios-cloud-probe.json. No signed iPhone runtime, actual
+provider/guest access, personal credential access or real guest command executed.
+No check remains live. Changes remain local after 1a0caae. Full goal remains active.
+
+Next slice: explicit review of retained definition's Debian package set after
+clean Cloud-Init, with one-shot fixed package processes, PID/no-replay recovery
+and independent installed-state verification. Empty package sets need an explicit
+no-op observation, not invented install success. Then full readiness/SSH-platform
+acceptance, recreation, uncertain-attempt recovery/cleanup, richer topology, iOS
+secure unlock and actual provider/release gates remain in the original goal.
+
+## 2026-12-06 — MAC-bound guest network and fresh SSH handoff (ADR 0114)
+
+Added explicit guest-agent interface GET after verified first start. Require the
+owned unchanged unlocked running target with no pending settings before/after,
+and running QMP state when provided. Twenty-second whole-check deadline. Bound
+interfaces/addresses, validate unique names and exactly one interface matching the
+retained VirtIO MAC; accept one usable IPv4 host address, refusing ambiguous,
+malformed/prefix/network/broadcast/loopback/link-local/multicast candidates. IPv6
+is not an automatic candidate in this slice. No agent exec or provider mutation.
+
+Retain only IPv4/interface/MAC/time inside optional first-start metadata. Clear
+old observations before reads; a check UUID rejects late superseded results.
+Read failure/no candidate removes the prior address and UI also hides old success
+on failed SSH preparation. History labels observations as historical, not ready.
+Native Prepare guest SSH repeats fresh guarded reads, then returns that new address,
+port 22 and saved default username. No fingerprint/trust/authentication is supplied.
+Memory-only React context hands this draft to the existing Console; a new draft
+releases the previous challenge/identity and still requires explicit host-key trust
+and private-key selection/unlock. User navigation away suppresses late handoff.
+Guest reachability remains separate from Proxmox access. No dependency added;
+shared strict MAC parsing now serves NIC and observed-MAC validation.
+
+Verification: 5 focused generated-local-HTTPS/parser guest-network tests PASS
+(278 unrelated filtered), including bound/prefix/non-host checks, exact agent GET,
+MAC scope, ambiguity/permissions, paused guest/config change, no extra provider
+writes, fresh SSH reobservation with retained username/no fingerprint, failed-read
+invalidation, restart and connection/stage refusal. Broadened to affected direct
+actions because shared MAC parsing and first-start journal validation changed:
+61 tests PASS (222 unrelated filtered). Strict client lib/tests Clippy, rustfmt,
+frontend typecheck/build, 132-command ACL and diff review PASS. Actual focused
+React/WebKit scenario PASS at 390px/1440px with simulated IPC: stale-address
+clearing, failed fresh-SSH read, current changed address/user handoff and explicit
+unchecked host-key trust. Initial desktop fixture clicked before the Cloud-Init
+consent update rendered; added explicit enabled-state wait and reran this scenario
+successfully at both widths. Actual unsigned ARM64 iPhone build PASS; IPA bundle/
+network description/architecture inspected, digest in
+.lab/direct-proxmox/unsigned-ios-guest-network.json. No signed iPhone runtime, live
+provider/guest access, personal credential access or actual VM mutation. No check
+remains live. These slices remain local after 1a0caae. Full goal remains active.
+
+Next slice: bounded independent Cloud-Init completion observation using a fixed
+read-only guest-agent process with explicit review, durable dispatch/PID and GET-only
+status recovery. An IPv4 or SSH address handoff alone must never mark ready. Then
+package installation and SSH/platform acceptance, recreation, uncertain-attempt
+recovery/cleanup, richer topology, iOS secure unlock and actual provider/release
+gates remain in the full standalone objective.
+
+## 2026-12-06 — Reviewed first start of direct creation (ADR 0113)
+
+Added optional retained firstStart substage after verified seed regeneration.
+Prepare/confirm repeat full owned stopped resources/disk/Cloud-Init/bridge/no-pending
+preflight and generated previews, matching acknowledged regeneration fingerprints.
+Separate UUID, expiry/launch/connection and explicit node/target-VMID consent.
+Durable submitting/submission time precedes one empty target status/start POST;
+require target/node-scoped qmstart UPID. Generic clone UPID/source VMID is not reused.
+Task OK plus independently observed owned unlocked non-template/non-autostart
+running clone, unchanged reviewed digest and no pending settings records started.
+Outer creation remains nonterminal cloud_init_configured, not guest ready.
+
+Known tasks recover by GET after restart. Lost/unmatched replies never replay;
+explicit target/action/time-scoped task attachment requires independent consent
+and GET verification. Interrupted markers remain uncertain even before actual POST;
+unsubmitted reviews cancel on expiry/restart, explicit cancel resets consent.
+Started/failed results do not regress on late reads. First-start stages block
+stopped-only seed reinspection; shared observer keeps original stopped semantics
+while allowing a guarded running post-check, and pending validation is reused.
+Shared creation/history UI shows target/fingerprints/consent/cancel/task attachment,
+visible-only GET polling and started-not-ready wording. Creation text stops
+claiming the clone is stopped once start was dispatched. No guest command is run.
+
+Verification: 4 initial focused generated-HTTPS first-start tests PASS (273
+unrelated filtered), then broadened to direct actions because shared ownership/
+pending guards, journal constructors/recovery and newest-stage dispatch changed:
+55 tests PASS (222 unrelated filtered). Added valid-but-changed preview/expiry
+refusal and stale-UPID-time checks; all 5 first-start filters PASS (273 filtered).
+Coverage includes verified-regeneration requirement, exact empty target POST,
+consent/concurrent single dispatch, known-task restart, lost/wrong task recovery,
+wrong VMID/action/time/consent refusal, task failure without raw details, stopped/
+foreign/changed/pending target refusal, cancellation and interrupted-before-POST
+no replay. Final strict client lib/tests Clippy, rustfmt, frontend typecheck/build,
+130-command ACL and diff review PASS. Actual focused React/WebKit success and
+lost-reply scenarios PASS at 390px/1440px with simulated IPC, including target/hash
+preview, consent/reset/cancel, one POST, scoped attachment, hidden/visible polling
+and started-not-ready wording. Actual unsigned ARM64 iPhone build PASS; inspected
+IPA architecture/bundle/network description, digest in
+.lab/direct-proxmox/unsigned-ios-first-start.json. No signed iPhone launch, live
+provider access, personal credential access or actual VM start. No check remains
+live. Changes remain local after 1a0caae, including the earlier regeneration slice.
+
+Next slice: independent guest observation/readiness after first start: scoped
+network/IP information and bounded Cloud-Init/SSH verification with explicit trust
+and credential handoff. Started alone must never become ready. Package installation,
+recreation, explicit uncertain-attempt recovery/cleanup, richer topology, iOS SSH
+secure unlock and actual provider/platform/release gates remain in the full goal.
+
+## 2026-12-06 — Reviewed Cloud-Init seed regeneration (ADR 0112)
+
+Added optional retained regeneration substage after generated-preview inspection.
+Prepare repeats complete owned/stopped/resource/disk/settings/bridge/no-pending
+preflight and requires identical config/user/network fingerprints. Separate review
+UUID, launch/connection, expiry and explicit regeneration consent. Confirmation
+reobserves exact inputs, persists submitting and issues one empty-body target
+cloudinit PUT. Endpoint provides no CAS digest or task ID; UI explains concurrent
+operator edits must be avoided. No new dependency or root phase; outer creation
+remains nonterminal cloud_init_configured.
+
+Persist explicit null acknowledgement before post-check. Only acknowledged plus
+matching guarded previews records verified regeneration. Acknowledged survives
+restart and retries only GET post-checks. Lost/unrecognized replies and interrupted
+submissions remain uncertain; preview equality cannot promote uncertainty or
+permit resend. Acknowledged mismatches/read failures stay pending; no start or
+new attempt is allowed. Unsubmitted reviews cancel on expiry/restart, explicit
+cancel resets consent. Existing action reader routes to this newest substage.
+Shared creation/history UI previews fingerprints, requires consent, handles
+cancel/reset and visibility-gated GET polling; uncertainty offers no resend.
+Attached ISO bytes, actual provider behavior, guest boot and readiness remain
+unverified even for the verified regeneration substage.
+
+Verification: 5 focused generated-HTTPS regeneration tests PASS (268 unrelated
+filtered), covering exact empty PUT target/body, consent/concurrent one-shot
+submission, null acknowledgement, lost/unrecognized response with no GET-based
+promotion, restart, acknowledged post-check recovery by GET only, cancellation,
+changed digest and valid-but-changed preview hash refusal, expiry and process death
+after dispatch marker/before PUT without replay. Broadened to affected direct
+actions because journal recovery and newest-stage read dispatch changed: 51 tests
+PASS (222 unrelated filtered). Final strict client lib/tests Clippy, rustfmt,
+frontend typecheck/build, 126-command ACL and diff review PASS. Actual focused
+React/WebKit success and lost-response scenarios PASS at 390px/1440px with
+simulated IPC, including hashes, consent/reset/cancel, one write, acknowledged
+GET post-check versus uncertainty without replay and no guest-ready claim.
+Actual unsigned ARM64 iPhone build PASS; IPA architecture/bundle/network description
+inspected, digest in .lab/direct-proxmox/unsigned-ios-seed-regeneration.json.
+No signed launch, live Proxmox access, personal credential access or actual VM
+mutation. No build/test remains live. These changes are local after checkpoint
+1a0caae; no additional commit/push performed. Full standalone goal remains active.
+
+Next slice: reviewed first start of this retained creation, requiring verified
+regeneration and freshly matching owned stopped configuration/previews, one durable
+start POST, target-scoped task tracking and independent observed power state.
+Do not confuse started with ready; networking/SSH/Cloud-Init completion, package
+installation, recreation, uncertain-attempt recovery/cleanup, richer topology,
+iOS SSH secure unlock and actual provider/platform/release gates remain open.
+
 ## 2026-12-06 — Requested source checkpoint and push
 
 Package the accumulated direct-client migration through generated-seed inspection

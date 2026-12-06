@@ -13,6 +13,11 @@ pub struct SeedInspection {
     observed_at: u64,
 }
 impl SeedInspection {
+    fn same_content(&self, other: &Self) -> bool {
+        self.config_digest == other.config_digest
+            && self.user_data_hash == other.user_data_hash
+            && self.network_data_hash == other.network_data_hash
+    }
     pub(super) fn valid(&self) -> bool {
         [
             (self.config_digest.as_str(), 40),
@@ -225,10 +230,12 @@ impl DirectProxmox {
                 .iter_mut()
                 .find(|saved| saved.id == id && saved.endpoint == endpoint)
                 .ok_or(INVALID)?;
+            if saved.first_start.as_ref().is_some_and(|stage|!stage.can_inspect()){return Err("The first-start stage blocks further seed inspection.".into());}
             let step = saved.cloud_init.as_mut().ok_or(INVALID)?;
             if saved.phase != Phase::CloudInitConfigured || step.phase != CloudInitPhase::Applied {
                 return Err(INVALID.into());
             }
+            if step.regeneration.as_ref().is_some_and(|stage| !stage.can_inspect()) {return Err("Finish or cancel the retained seed regeneration stage before a new inspection.".into());}
             step.seed = None;
             step.seed_check = Some(check.clone());
             saved.note =
@@ -275,6 +282,7 @@ mod tests {
         let step = CloudInitStep {
             id: String::new(),
             phase: CloudInitPhase::Applied,
+            regeneration: None,
             seed: None,
             seed_check: None,
             digest: String::new(),
@@ -333,3 +341,5 @@ mod tests {
         assert!(validate(&user(&base), &"x".repeat(65537), "kernel-lab", &step).is_err());
     }
 }
+
+pub(crate) mod regeneration;

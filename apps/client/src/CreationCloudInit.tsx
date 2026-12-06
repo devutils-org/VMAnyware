@@ -1,9 +1,11 @@
+import type { PackageStage } from "./CreationPackages";
+import { CreationFirstStart, type FirstStartStage } from "./CreationFirstStart";
+import { CreationSeedRegeneration, type SeedInspection, type SeedRegeneration } from "./CreationSeedRegeneration";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-type SeedInspection = { configDigest: string; userDataHash: string; networkDataHash: string; observedAt: number };
-export type CloudInitStage = { id: string; phase: "review" | "submitting" | "applied" | "uncertain" | "cancelled"; network: string; guestUser: string; keys: string[]; expiresAt: number; seed?: SeedInspection };
-type CloudInitOperation = { id: string; phase: string; note: string; cloudInit?: CloudInitStage };
+export type CloudInitStage = { id: string; phase: "review" | "submitting" | "applied" | "uncertain" | "cancelled"; network: string; guestUser: string; keys: string[]; expiresAt: number; seed?: SeedInspection; regeneration?: SeedRegeneration };
+type CloudInitOperation = { id: string; phase: string; note: string; target: { node: string; vmid: number }; firstStart?: FirstStartStage; packages?: PackageStage; cloudInit?: CloudInitStage };
 
 export function CreationCloudInit<T extends CloudInitOperation>({ operation, connectionId, onUpdate }: { operation: T; connectionId: number; onUpdate: (operation: T) => void }) {
   const [consent, setConsent] = useState(false), [defaultUser, setDefaultUser] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -41,13 +43,15 @@ export function CreationCloudInit<T extends CloudInitOperation>({ operation, con
     </>}
     {step?.phase === "applied" && <p role="status">Network and Cloud-Init settings verified. Generated seed, guest boot, SSH and readiness remain unverified.</p>}
     {step?.phase === "applied" && <div className="cloud-init-seed stack">
-      <button type="button" disabled={busy} onClick={() => void run("inspect_proxmox_cloud_init_seed")}>Inspect generated Cloud-Init previews</button>
+      <button type="button" disabled={busy || !!(operation.firstStart && operation.firstStart.phase !== "cancelled") || !!(step.regeneration && !["cancelled", "verified"].includes(step.regeneration.phase))} onClick={() => void run("inspect_proxmox_cloud_init_seed")}>Inspect generated Cloud-Init previews</button>
       <p className="hint">Read-only check of Proxmox's generated user/network previews. It does not read the attached ISO, regenerate it or verify the guest. The selected default username still depends on the image attestation.</p>
       {!seedHidden && step.seed && <div role="status">
         <p>Generated previews matched at {new Date(step.seed.observedAt * 1000).toLocaleString()}. This saved observation does not prove current content or guest readiness.</p>
         <details><summary>Saved preview fingerprints</summary><p style={{ overflowWrap: "anywhere" }}>Configuration: {step.seed.configDigest}<br />User data SHA-256: {step.seed.userDataHash}<br />Network data SHA-256: {step.seed.networkDataHash}</p></details>
       </div>}
       <p>{operation.note}</p>
+      <CreationSeedRegeneration operation={operation} connectionId={connectionId} onUpdate={onUpdate} />
+      {step.regeneration?.phase === "verified" && <CreationFirstStart operation={operation} connectionId={connectionId} onUpdate={onUpdate} />}
     </div>}
     {(step?.phase === "submitting" || step?.phase === "uncertain") && <><p>Read the clone's applied settings to resolve this update. Do not send it again.</p><button type="button" disabled={busy} onClick={() => void run("read_proxmox_action")}>Read network/Cloud-Init settings</button></>}
     {busy && <p role="status">Checking network/Cloud-Init stage…</p>}

@@ -24,7 +24,7 @@ try {
   await server.listen();
   const port = server.httpServer.address().port;
   const selected = process.env.VMANYWARE_UI_SCENARIO;
-  const scenarios = ["inventory", "actions", "credentials", "snapshot-create", "snapshot-restore", "definitions", "creation-resources", "creation-plan", "creation-clone", "creation-cpu-memory", "creation-primary-disk", "creation-cloud-init", "creation-cloud-init-seed"];
+  const scenarios = ["inventory", "actions", "credentials", "snapshot-create", "snapshot-restore", "definitions", "creation-resources", "creation-plan", "creation-clone", "creation-cpu-memory", "creation-primary-disk", "creation-cloud-init", "creation-cloud-init-seed", "creation-seed-regeneration", "creation-seed-regeneration-lost", "creation-first-start", "creation-first-start-lost", "creation-guest-network", "creation-cloud-probe", "creation-cloud-probe-lost", "creation-packages", "creation-packages-lost", "creation-packages-empty", "creation-post-snapshot", "creation-post-snapshot-lost", "creation-post-snapshot-skipped"];
   if (selected && !scenarios.includes(selected)) throw new Error("Unknown UI scenario");
   for (const width of [390, 1440]) {
     for (const scenario of scenarios.filter(scenario => !selected || scenario === selected)) {

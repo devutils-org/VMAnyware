@@ -139,6 +139,14 @@ pub struct Operation {
     disk: Option<disk::DiskStep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cloud_init: Option<cloud_init::CloudInitStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_start: Option<cloud_init::seed::regeneration::first_start::FirstStart>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    packages: Option<
+        cloud_init::seed::regeneration::first_start::guest_network::cloud_probe::packages::Packages,
+    >,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    post_snapshot: Option<post_snapshot::PostSnapshot>,
     // Not credentials. Bind unsubmitted reviews to this launch and connection.
     launch: String,
     connection: u64,
@@ -253,6 +261,34 @@ impl Operation {
                         == (self.phase == Phase::CloudInitConfigured)
             })
             && (self.phase != Phase::CloudInitConfigured || self.cloud_init.is_some())
+            && self.packages.as_ref().is_none_or(|stage| {
+                self.creation
+                    .as_ref()
+                    .is_some_and(|creation| stage.valid(creation))
+                    && self
+                        .first_start
+                        .as_ref()
+                        .and_then(|start| start.cloud_probe.as_ref())
+                        .is_some_and(|probe| probe.is_clean())
+            })
+            && self.post_snapshot.as_ref().is_none_or(|snapshot| {
+                self.creation
+                    .as_ref()
+                    .is_some_and(|creation| snapshot.valid(creation, &self.target))
+                    && self
+                        .packages
+                        .as_ref()
+                        .is_some_and(|stage| stage.completed())
+            })
+            && self.first_start.as_ref().is_none_or(|stage| {
+                self.phase == Phase::CloudInitConfigured
+                    && self
+                        .cloud_init
+                        .as_ref()
+                        .and_then(|step| step.regeneration.as_ref())
+                        .is_some_and(|regen| regen.verified())
+                    && stage.valid(&self.target)
+            })
             && self.name.len() <= 1024
             && self.note.len() <= 2048
             && self.config_digest.len() == 40
@@ -428,6 +464,49 @@ impl Journal {
                 {
                     step.phase = cloud_init::CloudInitPhase::Uncertain;
                     op.note="Network/Cloud-Init update outcome is unknown. Read settings; do not resend.".into();
+                }
+            }
+        }
+        for op in &mut saved.operations {
+            if let Some(stage) = op
+                .cloud_init
+                .as_mut()
+                .and_then(|step| step.regeneration.as_mut())
+            {
+                if let Some(note) = stage.recover(&self.launch) {
+                    op.note = note.into();
+                }
+            }
+        }
+        for op in &mut saved.operations {
+            if let Some(stage) = op.first_start.as_mut() {
+                if let Some(note) = stage.recover(&self.launch) {
+                    op.note = note.into();
+                }
+            }
+        }
+        for op in &mut saved.operations {
+            if let Some(probe) = op
+                .first_start
+                .as_mut()
+                .and_then(|stage| stage.cloud_probe.as_mut())
+            {
+                if let Some(note) = probe.recover(&self.launch) {
+                    op.note = note.into();
+                }
+            }
+        }
+        for op in &mut saved.operations {
+            if let Some(stage) = op.packages.as_mut() {
+                if let Some(note) = stage.recover(&self.launch) {
+                    op.note = note.into();
+                }
+            }
+        }
+        for op in &mut saved.operations {
+            if let Some(stage) = op.post_snapshot.as_mut() {
+                if let Some(note) = stage.recover(&self.launch) {
+                    op.note = note.into();
                 }
             }
         }
@@ -724,6 +803,9 @@ impl DirectProxmox {
             creation_confirmed: false,
             resources: None,
             disk: None,
+            post_snapshot: None,
+            packages: None,
+            first_start: None,
             cloud_init: None,
             launch: self.journal.launch.clone(),
             connection,
@@ -756,7 +838,7 @@ impl DirectProxmox {
             created_at: now(), expires_at: now() + 120, upid: None,
             note: "Review the exact snapshot and explicitly accept loss of changes before restoration.".into(),
             config_digest: inspection.config_digest.clone(), snapshot: None, restore: Some(inspection),
-            data_loss_accepted: false, creation: None, creation_confirmed: false, resources: None, disk: None, cloud_init: None, launch: self.journal.launch.clone(), connection,
+            data_loss_accepted: false, creation: None, creation_confirmed: false, resources: None, disk: None, cloud_init: None, first_start: None, packages: None, post_snapshot: None, launch: self.journal.launch.clone(), connection,
         };
         self.save_review(op)
     }
@@ -789,6 +871,9 @@ impl DirectProxmox {
             creation_confirmed: false,
             resources: None,
             disk: None,
+            post_snapshot: None,
+            packages: None,
+            first_start: None,
             cloud_init: None,
             launch: self.journal.launch.clone(),
             connection,
@@ -941,6 +1026,29 @@ impl DirectProxmox {
         let provider = self.provider(connection)?;
         let endpoint = provider.endpoint.to_string();
         let op = self.journal.read(&endpoint, id)?;
+        if op.post_snapshot.is_some() {
+            return self.read_post_snapshot(connection, id).await;
+        }
+        if op.packages.is_some() {
+            return self.read_packages(connection, id).await;
+        }
+        if op
+            .first_start
+            .as_ref()
+            .is_some_and(|stage| stage.cloud_probe.is_some())
+        {
+            return self.read_cloud_probe(connection, id).await;
+        }
+        if op.first_start.is_some() {
+            return self.read_first_start(connection, id).await;
+        }
+        if op
+            .cloud_init
+            .as_ref()
+            .is_some_and(|step| step.regeneration.is_some())
+        {
+            return self.read_seed_regeneration(connection, id).await;
+        }
         if op.cloud_init.is_some() {
             return self.read_cloud_init(connection, id).await;
         }
@@ -1279,3 +1387,5 @@ pub(crate) mod resources;
 pub(crate) mod disk;
 
 pub(crate) mod cloud_init;
+
+pub(crate) mod post_snapshot;

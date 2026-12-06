@@ -45,6 +45,40 @@ enum Reply {
     ChangedDuringSeed,
     SeedForbidden,
     WrongSeedNetwork,
+    LostRegeneration,
+    UnexpectedRegeneration,
+    BadRegeneratedSeed,
+    ChangedSeedPreview,
+    LostFirstStart,
+    WrongFirstStartTask,
+    FailedFirstStart,
+    StoppedAfterStart,
+    ChangedAfterStart,
+    ForeignAfterStart,
+    GuestWrongMac,
+    GuestDuplicateMac,
+    GuestAmbiguousIpv4,
+    GuestNetworkForbidden,
+    ChangedDuringNetwork,
+    GuestPaused,
+    LostCloudProbe,
+    InvalidProbePid,
+    WaitingCloudProbe,
+    DirtyCloudProbe,
+    TruncatedCloudProbe,
+    LostPackageInstall,
+    LostPackageVerify,
+    FailedPackageInstall,
+    WrongPackageVerification,
+    EmptyPackages,
+    RequestedPostSnapshot,
+    LostPostSnapshot,
+    WrongPostSnapshotTask,
+    MissingPostSnapshot,
+    RamPostSnapshot,
+    IncompletePostSnapshot,
+    ChangedPostSnapshotConfig,
+    FailedPostSnapshot,
 }
 struct Fixture {
     endpoint: String,
@@ -54,6 +88,19 @@ struct Fixture {
     resize_puts: Arc<AtomicUsize>,
     cloud_puts: Arc<AtomicUsize>,
     seed_reads: Arc<AtomicUsize>,
+    regeneration_puts: Arc<AtomicUsize>,
+    first_start_posts: Arc<AtomicUsize>,
+    first_start_upid: String,
+    network_reads: Arc<AtomicUsize>,
+    network_bad: Arc<AtomicBool>,
+    probe_execs: Arc<AtomicUsize>,
+    probe_reads: Arc<AtomicUsize>,
+    package_installs: Arc<AtomicUsize>,
+    package_verifications: Arc<AtomicUsize>,
+    empty_packages: bool,
+    post_snapshot_requested: bool,
+    post_snapshot_posts: Arc<AtomicUsize>,
+    post_snapshot_upid: String,
     bad_seed: Arc<AtomicBool>,
     disk_size: Arc<std::sync::atomic::AtomicU64>,
     resize_upid: String,
@@ -98,6 +145,36 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
     let clouds = cloud_puts.clone();
     let seed_reads = Arc::new(AtomicUsize::new(0));
     let seeds = seed_reads.clone();
+    let regeneration_puts = Arc::new(AtomicUsize::new(0));
+    let regenerations = regeneration_puts.clone();
+    let first_start_posts = Arc::new(AtomicUsize::new(0));
+    let starts = first_start_posts.clone();
+    let network_reads = Arc::new(AtomicUsize::new(0));
+    let networks = network_reads.clone();
+    let network_bad = Arc::new(AtomicBool::new(false));
+    let bad_network = network_bad.clone();
+    let probe_execs = Arc::new(AtomicUsize::new(0));
+    let probes = probe_execs.clone();
+    let probe_reads = Arc::new(AtomicUsize::new(0));
+    let process_reads = probe_reads.clone();
+    let package_installs = Arc::new(AtomicUsize::new(0));
+    let installs = package_installs.clone();
+    let package_verifications = Arc::new(AtomicUsize::new(0));
+    let verifications = package_verifications.clone();
+    let first_started = Arc::new(AtomicBool::new(false));
+    let first_start_upid = format!(
+        "UPID:pve:00000001:00000002:{:08X}:qmstart:401:reader@pve!mobile:",
+        now()
+    );
+    let start_task = first_start_upid.clone();
+    let post_snapshot_posts = Arc::new(AtomicUsize::new(0));
+    let post_snapshots = post_snapshot_posts.clone();
+    let post_snapshot_upid = format!(
+        "UPID:pve:00000001:00000002:{:08X}:qmsnapshot:401:reader@pve!mobile:",
+        now()
+    );
+    let post_snapshot_task = post_snapshot_upid.clone();
+    let post_snapshot_identity = Arc::new(std::sync::Mutex::new(None::<(String, String)>));
     let bad_seed = Arc::new(AtomicBool::new(false));
     let invalid_seed = bad_seed.clone();
     let cloud_settings = Arc::new(std::sync::Mutex::new(
@@ -135,6 +212,10 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
     let task = tokio::spawn(async move {
         let mut reads = 0;
         let mut resize_reads = 0;
+        let mut start_reads = 0;
+        let mut install_reads = 0;
+        let mut verify_reads = 0;
+        let mut post_snapshot_reads = 0;
         loop {
             let (socket, _) = listener.accept().await.unwrap();
             let Ok(mut stream) = acceptor.accept(socket).await else {
@@ -190,7 +271,17 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
             };
             let mut http = "200 OK";
             let body = if method == "PUT" {
-                if path == "/api2/json/nodes/pve/qemu/401/resize" {
+                if path == "/api2/json/nodes/pve/qemu/401/cloudinit" {
+                    assert_eq!(&request[header_end..], b"");
+                    regenerations.fetch_add(1, Ordering::SeqCst);
+                    if matches!(reply, Reply::LostRegeneration) {
+                        continue;
+                    }
+                    if matches!(reply, Reply::BadRegeneratedSeed) {
+                        invalid_seed.store(true, Ordering::SeqCst);
+                    }
+                    serde_json::json!({"data":if matches!(reply,Reply::UnexpectedRegeneration){serde_json::json!("unexpected-task")}else{serde_json::Value::Null}})
+                } else if path == "/api2/json/nodes/pve/qemu/401/resize" {
                     let form: std::collections::HashMap<String, String> =
                         reqwest::Url::parse(&format!(
                             "https://form.invalid/?{}",
@@ -277,8 +368,7 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                     serde_json::json!({"data":null})
                 }
             } else if method == "POST" {
-                if action == Action::Create {
-                    assert_eq!(path, "/api2/json/nodes/pve/qemu/201/clone");
+                if action == Action::Create && path == "/api2/json/nodes/pve/qemu/401/snapshot" {
                     let form: std::collections::HashMap<String, String> =
                         reqwest::Url::parse(&format!(
                             "https://form.invalid/?{}",
@@ -288,86 +378,190 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                         .query_pairs()
                         .into_owned()
                         .collect();
-                    assert_eq!(form.get("newid").map(String::as_str), Some("401"));
-                    assert_eq!(form.get("name").map(String::as_str), Some("kernel-lab"));
-                    assert_eq!(form.get("storage").map(String::as_str), Some("local-lvm"));
-                    assert_eq!(form.get("full").map(String::as_str), Some("1"));
-                    assert_eq!(form.len(), 5);
-                    let marker = form.get("description").unwrap();
-                    assert!(
-                        marker.starts_with("VMAnyware instance ")
-                            && marker.contains("definition-sha256:")
-                            && marker.contains("plan-sha256:")
-                    );
-                    *clone_marker.lock().unwrap() = marker.clone();
-                } else if action == Action::Restore {
-                    assert_eq!(
-                        path,
-                        format!("/api2/json/nodes/pve/{route}/201/snapshot/before-work/rollback")
-                    );
-                    assert_eq!(&request[header_end..], b"start=0");
-                } else if action == Action::Snapshot {
-                    assert_eq!(path, format!("/api2/json/nodes/pve/{route}/201/snapshot"));
-                    let form: std::collections::HashMap<String, String> =
-                        reqwest::Url::parse(&format!(
-                            "https://form.invalid/?{}",
-                            String::from_utf8_lossy(&request[header_end..])
-                        ))
+                    let marker = clone_marker.lock().unwrap().clone();
+                    let instance = marker
+                        .lines()
+                        .next()
                         .unwrap()
-                        .query_pairs()
-                        .into_owned()
-                        .collect();
+                        .strip_prefix("VMAnyware instance ")
+                        .unwrap();
+                    assert_eq!(form.len(), 3);
+                    assert_eq!(form["vmstate"], "0");
+                    assert_eq!(form["snapname"], format!("vma-{instance}"));
                     assert_eq!(
-                        form.get("snapname").map(String::as_str),
-                        Some("before-work")
+                        form["description"],
+                        format!("{marker}\nPost-provisioning disk snapshot")
                     );
-                    assert_eq!(
-                        form.get("description").map(String::as_str),
-                        Some("Before & after + work")
-                    );
-                    assert_eq!(
-                        form.get("vmstate").map(String::as_str),
-                        if kind == MachineKind::Qemu {
-                            Some("0")
-                        } else {
-                            None
-                        }
-                    );
-                    assert_eq!(form.len(), if kind == MachineKind::Qemu { 3 } else { 2 });
-                } else {
-                    assert_eq!(
-                        path,
-                        format!(
-                            "/api2/json/nodes/pve/{route}/201/status/{}",
-                            action.suffix()
-                        )
-                    );
-                    assert_eq!(
-                        &request[header_end..],
-                        if action == Action::Shutdown {
-                            b"timeout=60&forceStop=0".as_slice()
-                        } else {
-                            b""
-                        }
-                    );
-                }
-                seen.fetch_add(1, Ordering::SeqCst);
-                if matches!(reply, Reply::Forbidden) {
-                    http = "403 Forbidden";
-                    serde_json::json!({"error":"private failure fixture-secret"})
-                } else {
-                    if action != Action::Snapshot {
-                        power.store(action == Action::Start, Ordering::SeqCst);
-                    }
-                    if matches!(reply, Reply::Lost) {
+                    *post_snapshot_identity.lock().unwrap() =
+                        Some((form["snapname"].clone(), form["description"].clone()));
+                    post_snapshots.fetch_add(1, Ordering::SeqCst);
+                    if matches!(reply, Reply::LostPostSnapshot) {
                         continue;
                     }
-                    let id = if matches!(reply, Reply::WrongTask) {
-                        task_id.replace(":201:", ":202:")
+                    serde_json::json!({"data":if matches!(reply,Reply::WrongPostSnapshotTask){post_snapshot_task.replace(":401:",":999:")}else{post_snapshot_task.clone()}})
+                } else if action == Action::Create
+                    && path == "/api2/json/nodes/pve/qemu/401/agent/exec"
+                {
+                    let body: serde_json::Value =
+                        serde_json::from_slice(&request[header_end..]).unwrap();
+                    if body["command"][0] == "/usr/bin/timeout" {
+                        let args = body["command"].as_array().unwrap();
+                        let verify = args[2] == "60";
+                        assert_eq!(args[0], "/usr/bin/timeout");
+                        assert_eq!(
+                            &args[args.len() - 2..],
+                            &[
+                                serde_json::json!("build-essential"),
+                                serde_json::json!("git")
+                            ]
+                        );
+                        if verify {
+                            assert_eq!(args.len(), 9);
+                            assert_eq!(args[1], "--kill-after=5");
+                            assert_eq!(args[3], "/bin/sh");
+                            assert_eq!(args[4], "-c");
+                            assert!(args[5].as_str().unwrap().contains("/usr/bin/dpkg-query"));
+                            assert!(args[5].as_str().unwrap().contains("${declaration#*=}"));
+                            verifications.fetch_add(1, Ordering::SeqCst);
+                            if matches!(reply, Reply::LostPackageVerify) {
+                                continue;
+                            }
+                            serde_json::json!({"data":{"pid":44}})
+                        } else {
+                            assert_eq!(args.len(), 12);
+                            assert_eq!(args[1], "--kill-after=30");
+                            assert_eq!(args[2], "900");
+                            assert_eq!(args[3], "/usr/bin/env");
+                            assert_eq!(args[4], "DEBIAN_FRONTEND=noninteractive");
+                            assert_eq!(args[5], "APT_LISTCHANGES_FRONTEND=none");
+                            assert_eq!(args[6], "/bin/sh");
+                            assert_eq!(args[7], "-c");
+                            assert!(args[8]
+                                .as_str()
+                                .unwrap()
+                                .contains("--no-remove --no-install-recommends install -- \"$@\""));
+                            installs.fetch_add(1, Ordering::SeqCst);
+                            if matches!(reply, Reply::LostPackageInstall) {
+                                continue;
+                            }
+                            serde_json::json!({"data":{"pid":43}})
+                        }
                     } else {
-                        task_id.clone()
-                    };
-                    serde_json::json!({"data":id})
+                        assert_eq!(
+                            body,
+                            serde_json::json!({"command":["/usr/bin/cloud-init","status","--format","json"]})
+                        );
+                        probes.fetch_add(1, Ordering::SeqCst);
+                        if matches!(reply, Reply::LostCloudProbe) {
+                            continue;
+                        }
+                        serde_json::json!({"data":{"pid":if matches!(reply,Reply::InvalidProbePid){0}else{42}}})
+                    }
+                } else if action == Action::Create
+                    && path == "/api2/json/nodes/pve/qemu/401/status/start"
+                {
+                    assert_eq!(&request[header_end..], b"");
+                    starts.fetch_add(1, Ordering::SeqCst);
+                    first_started.store(true, Ordering::SeqCst);
+                    if matches!(reply, Reply::LostFirstStart) {
+                        continue;
+                    }
+                    serde_json::json!({"data":if matches!(reply,Reply::WrongFirstStartTask){start_task.replace(":401:",":999:")}else{start_task.clone()}})
+                } else {
+                    if action == Action::Create {
+                        assert_eq!(path, "/api2/json/nodes/pve/qemu/201/clone");
+                        let form: std::collections::HashMap<String, String> =
+                            reqwest::Url::parse(&format!(
+                                "https://form.invalid/?{}",
+                                String::from_utf8_lossy(&request[header_end..])
+                            ))
+                            .unwrap()
+                            .query_pairs()
+                            .into_owned()
+                            .collect();
+                        assert_eq!(form.get("newid").map(String::as_str), Some("401"));
+                        assert_eq!(form.get("name").map(String::as_str), Some("kernel-lab"));
+                        assert_eq!(form.get("storage").map(String::as_str), Some("local-lvm"));
+                        assert_eq!(form.get("full").map(String::as_str), Some("1"));
+                        assert_eq!(form.len(), 5);
+                        let marker = form.get("description").unwrap();
+                        assert!(
+                            marker.starts_with("VMAnyware instance ")
+                                && marker.contains("definition-sha256:")
+                                && marker.contains("plan-sha256:")
+                        );
+                        *clone_marker.lock().unwrap() = marker.clone();
+                    } else if action == Action::Restore {
+                        assert_eq!(
+                            path,
+                            format!(
+                                "/api2/json/nodes/pve/{route}/201/snapshot/before-work/rollback"
+                            )
+                        );
+                        assert_eq!(&request[header_end..], b"start=0");
+                    } else if action == Action::Snapshot {
+                        assert_eq!(path, format!("/api2/json/nodes/pve/{route}/201/snapshot"));
+                        let form: std::collections::HashMap<String, String> =
+                            reqwest::Url::parse(&format!(
+                                "https://form.invalid/?{}",
+                                String::from_utf8_lossy(&request[header_end..])
+                            ))
+                            .unwrap()
+                            .query_pairs()
+                            .into_owned()
+                            .collect();
+                        assert_eq!(
+                            form.get("snapname").map(String::as_str),
+                            Some("before-work")
+                        );
+                        assert_eq!(
+                            form.get("description").map(String::as_str),
+                            Some("Before & after + work")
+                        );
+                        assert_eq!(
+                            form.get("vmstate").map(String::as_str),
+                            if kind == MachineKind::Qemu {
+                                Some("0")
+                            } else {
+                                None
+                            }
+                        );
+                        assert_eq!(form.len(), if kind == MachineKind::Qemu { 3 } else { 2 });
+                    } else {
+                        assert_eq!(
+                            path,
+                            format!(
+                                "/api2/json/nodes/pve/{route}/201/status/{}",
+                                action.suffix()
+                            )
+                        );
+                        assert_eq!(
+                            &request[header_end..],
+                            if action == Action::Shutdown {
+                                b"timeout=60&forceStop=0".as_slice()
+                            } else {
+                                b""
+                            }
+                        );
+                    }
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    if matches!(reply, Reply::Forbidden) {
+                        http = "403 Forbidden";
+                        serde_json::json!({"error":"private failure fixture-secret"})
+                    } else {
+                        if action != Action::Snapshot {
+                            power.store(action == Action::Start, Ordering::SeqCst);
+                        }
+                        if matches!(reply, Reply::Lost) {
+                            continue;
+                        }
+                        let id = if matches!(reply, Reply::WrongTask) {
+                            task_id.replace(":201:", ":202:")
+                        } else {
+                            task_id.clone()
+                        };
+                        serde_json::json!({"data":id})
+                    }
                 }
             } else {
                 assert_eq!(method, "GET");
@@ -377,6 +571,85 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                     serde_json::json!({"data":[{"node":"pve","status":"online"}]})
                 } else if path == "/api2/json/cluster/resources?type=vm" {
                     serde_json::json!({"data":[{"node":"pve","vmid":201,"type":route,"name":"fixture guest","status":status,"template":if action==Action::Create{1}else{0}}]})
+                } else if action == Action::Create
+                    && path == "/api2/json/nodes/pve/qemu/401/feature?feature=snapshot"
+                {
+                    serde_json::json!({"data":{"hasFeature":1}})
+                } else if action == Action::Create
+                    && path == "/api2/json/nodes/pve/qemu/401/snapshot"
+                {
+                    let identity = post_snapshot_identity.lock().unwrap();
+                    if let Some((name, description)) = identity
+                        .as_ref()
+                        .filter(|_| !matches!(reply, Reply::MissingPostSnapshot))
+                    {
+                        serde_json::json!({"data":[{"name":"current"},{"name":name,"description":description,"snaptime":now(),"vmstate":if matches!(reply,Reply::RamPostSnapshot){1}else{0},"snapstate":if matches!(reply,Reply::IncompletePostSnapshot){Some("prepare")}else{None}}]})
+                    } else {
+                        serde_json::json!({"data":[{"name":"current"}]})
+                    }
+                } else if action == Action::Create
+                    && path == "/api2/json/nodes/pve/qemu/401/agent/exec-status?pid=43"
+                {
+                    install_reads += 1;
+                    if install_reads == 1 {
+                        serde_json::json!({"data":{"exited":0}})
+                    } else {
+                        serde_json::json!({"data":{"exited":1,"exitcode":if matches!(reply,Reply::FailedPackageInstall){1}else{0},"out-data":"","err-data":"","out-truncated":0,"err-truncated":0}})
+                    }
+                } else if action == Action::Create
+                    && path == "/api2/json/nodes/pve/qemu/401/agent/exec-status?pid=44"
+                {
+                    verify_reads += 1;
+                    if verify_reads == 1 {
+                        serde_json::json!({"data":{"exited":false}})
+                    } else {
+                        serde_json::json!({"data":{"exited":true,"exitcode":0,"out-data":if matches!(reply,Reply::WrongPackageVerification){"private fixture-secret"}else{"VMANYWARE_PACKAGES_VERIFIED\n"},"err-data":"","out-truncated":0,"err-truncated":0}})
+                    }
+                } else if action == Action::Create
+                    && path == "/api2/json/nodes/pve/qemu/401/agent/exec-status?pid=42"
+                {
+                    let count = process_reads.fetch_add(1, Ordering::SeqCst);
+                    if count == 0 {
+                        serde_json::json!({"data":{"exited":0}})
+                    } else {
+                        let mut report = clean_cloud_report();
+                        if matches!(reply, Reply::WaitingCloudProbe) {
+                            report["status"] = serde_json::json!("running");
+                            report["extended_status"] = serde_json::json!("running");
+                        }
+                        if matches!(reply, Reply::DirtyCloudProbe) {
+                            report["recoverable_errors"] =
+                                serde_json::json!({"private":["fixture-secret"]});
+                        }
+                        serde_json::json!({"data":{"exited":true,"exitcode":0,"out-data":report.to_string(),"out-truncated":if matches!(reply,Reply::TruncatedCloudProbe){1}else{0},"err-truncated":0}})
+                    }
+                } else if action == Action::Create
+                    && path == "/api2/json/nodes/pve/qemu/401/agent/network-get-interfaces"
+                {
+                    networks.fetch_add(1, Ordering::SeqCst);
+                    if bad_network.load(Ordering::SeqCst)
+                        || matches!(reply, Reply::GuestNetworkForbidden)
+                    {
+                        http = "403 Forbidden";
+                        serde_json::json!({"error":"private failure fixture-secret"})
+                    } else {
+                        if matches!(reply, Reply::ChangedDuringNetwork) {
+                            change.store(true, Ordering::SeqCst);
+                        }
+                        let mac = if matches!(reply, Reply::GuestWrongMac) {
+                            "02:00:00:00:99:99"
+                        } else {
+                            "02:00:00:00:04:01"
+                        };
+                        let mut interfaces = serde_json::json!([{"name":"lo","hardware-address":"00:00:00:00:00:00","ip-addresses":[{"ip-address":"127.0.0.1","ip-address-type":"ipv4","prefix":8}]},{"name":"ens18","hardware-address":mac,"ip-addresses":[{"ip-address":"192.0.2.41","ip-address-type":"ipv4","prefix":24},{"ip-address":"fe80::1","ip-address-type":"ipv6","prefix":64}]}]);
+                        if matches!(reply, Reply::GuestDuplicateMac) {
+                            interfaces.as_array_mut().unwrap().push(serde_json::json!({"name":"ens19","hardware-address":mac,"ip-addresses":[]}));
+                        }
+                        if matches!(reply, Reply::GuestAmbiguousIpv4) {
+                            interfaces[1]["ip-addresses"].as_array_mut().unwrap().push(serde_json::json!({"ip-address":"192.0.2.42","ip-address-type":"ipv4","prefix":24}));
+                        }
+                        serde_json::json!({"data":{"result":interfaces}})
+                    }
                 } else if action == Action::Create
                     && path.starts_with("/api2/json/nodes/pve/qemu/401/cloudinit/dump?type=")
                 {
@@ -392,10 +665,19 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                                 .unwrap();
                         let key = url.query_pairs().next().unwrap().1.into_owned();
                         let mut data = serde_json::json!({"hostname":"kernel-lab","manage_etc_hosts":true,"fqdn":"kernel-lab.example.test","users":["default"],"ssh_authorized_keys":[format!("{key} preview comment")],"chpasswd":{"expire":false},"package_upgrade":false});
-                        if invalid_seed.load(Ordering::SeqCst) {
+                        if invalid_seed.load(Ordering::SeqCst)
+                            && !matches!(reply, Reply::ChangedSeedPreview)
+                        {
                             data["password"] = serde_json::json!("private fixture-secret");
                         }
-                        serde_json::json!({"data":format!("#cloud-config\n{}",serde_norway::to_string(&data).unwrap())})
+                        let suffix = if invalid_seed.load(Ordering::SeqCst)
+                            && matches!(reply, Reply::ChangedSeedPreview)
+                        {
+                            "# changed valid preview\n"
+                        } else {
+                            ""
+                        };
+                        serde_json::json!({"data":format!("#cloud-config\n{}{suffix}",serde_norway::to_string(&data).unwrap())})
                     } else {
                         assert!(path.ends_with("type=network"));
                         if matches!(reply, Reply::ChangedDuringSeed) {
@@ -427,7 +709,19 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                 } else if action == Action::Create
                     && path == "/api2/json/nodes/pve/qemu/401/config?current=1"
                 {
-                    let mut config = serde_json::json!({"digest":if change.load(Ordering::SeqCst){"e".repeat(40)}else if applied.load(Ordering::SeqCst){"d".repeat(40)}else{"c".repeat(40)},"sockets":1,"cores":if applied.load(Ordering::SeqCst){4}else{1},"vcpus":if applied.load(Ordering::SeqCst){4}else{1},"memory":if applied.load(Ordering::SeqCst){"8192"}else{"1024"},"cpulimit":0,"balloon":0,"name":"kernel-lab","template":0,"description":if matches!(reply,Reply::WrongCloneOwner){"foreign".into()}else{clone_marker.lock().unwrap().clone()}});
+                    let mut config = serde_json::json!({"digest":if change.load(Ordering::SeqCst)||(first_started.load(Ordering::SeqCst)&&matches!(reply,Reply::ChangedAfterStart)){"e".repeat(40)}else if applied.load(Ordering::SeqCst){"d".repeat(40)}else{"c".repeat(40)},"sockets":1,"cores":if applied.load(Ordering::SeqCst){4}else{1},"vcpus":if applied.load(Ordering::SeqCst){4}else{1},"memory":if applied.load(Ordering::SeqCst){"8192"}else{"1024"},"cpulimit":0,"balloon":0,"name":"kernel-lab","template":0,"description":if matches!(reply,Reply::WrongCloneOwner){"foreign".into()}else{clone_marker.lock().unwrap().clone()}});
+                    if first_started.load(Ordering::SeqCst)
+                        && matches!(reply, Reply::ForeignAfterStart)
+                    {
+                        config["description"] = serde_json::json!("foreign");
+                    }
+                    if let Some((name, _)) = post_snapshot_identity.lock().unwrap().as_ref() {
+                        config["parent"] = serde_json::json!(name);
+                        config["digest"] = serde_json::json!("f".repeat(40));
+                        if matches!(reply, Reply::ChangedPostSnapshotConfig) {
+                            config["cores"] = serde_json::json!(99);
+                        }
+                    }
                     config["ide2"] = serde_json::json!(format!(
                         "local-lvm:vm-{}-cloudinit,media=cdrom",
                         if matches!(reply, Reply::ForeignCloudInit) {
@@ -480,7 +774,7 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                 } else if action == Action::Create
                     && path == "/api2/json/nodes/pve/qemu/401/status/current"
                 {
-                    serde_json::json!({"data":{"vmid":401,"status":if matches!(reply,Reply::RunningClone){"running"}else{"stopped"}}})
+                    serde_json::json!({"data":{"vmid":401,"qmpstatus":if matches!(reply,Reply::GuestPaused){"paused"}else if first_started.load(Ordering::SeqCst){"running"}else{"stopped"},"status":if matches!(reply,Reply::RunningClone)||(first_started.load(Ordering::SeqCst)&&!matches!(reply,Reply::StoppedAfterStart)){"running"}else{"stopped"}}})
                 } else if path == format!("/api2/json/nodes/pve/{route}/201/config?current=1") {
                     serde_json::json!({"data":{"digest":if change.load(Ordering::SeqCst){"b".repeat(40)}else{"a".repeat(40)}}})
                 } else if path == format!("/api2/json/nodes/pve/{route}/201/status/current") {
@@ -523,6 +817,26 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                         }
                         serde_json::json!({"data":saved})
                     }
+                } else if action == Action::Create
+                    && path.contains("qmsnapshot")
+                    && path.ends_with("/status")
+                {
+                    post_snapshot_reads += 1;
+                    if post_snapshot_reads == 1 {
+                        serde_json::json!({"data":{"node":"pve","upid":post_snapshot_task,"status":"running"}})
+                    } else {
+                        serde_json::json!({"data":{"node":"pve","upid":post_snapshot_task,"status":"stopped","exitstatus":if matches!(reply,Reply::FailedPostSnapshot){"private fixture-secret"}else{"OK"}}})
+                    }
+                } else if action == Action::Create
+                    && path.contains("qmstart")
+                    && path.ends_with("/status")
+                {
+                    start_reads += 1;
+                    if start_reads == 1 {
+                        serde_json::json!({"data":{"node":"pve","upid":start_task,"status":"running"}})
+                    } else {
+                        serde_json::json!({"data":{"node":"pve","upid":start_task,"status":"stopped","exitstatus":if matches!(reply,Reply::FailedFirstStart){"private failure fixture-secret"}else{"OK"}}})
+                    }
                 } else if path.contains("/tasks/")
                     && path.contains("resize")
                     && path.ends_with("/status")
@@ -557,6 +871,29 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
         resize_puts,
         cloud_puts,
         seed_reads,
+        regeneration_puts,
+        first_start_posts,
+        first_start_upid,
+        network_reads,
+        network_bad,
+        probe_execs,
+        probe_reads,
+        package_installs,
+        package_verifications,
+        empty_packages: matches!(reply, Reply::EmptyPackages),
+        post_snapshot_requested: matches!(
+            reply,
+            Reply::RequestedPostSnapshot
+                | Reply::LostPostSnapshot
+                | Reply::WrongPostSnapshotTask
+                | Reply::MissingPostSnapshot
+                | Reply::RamPostSnapshot
+                | Reply::IncompletePostSnapshot
+                | Reply::ChangedPostSnapshotConfig
+                | Reply::FailedPostSnapshot
+        ),
+        post_snapshot_posts,
+        post_snapshot_upid,
         bad_seed,
         disk_size,
         resize_upid,
@@ -1312,12 +1649,24 @@ async fn restore_task_ok_with_changed_snapshot_does_not_claim_success() {
 }
 
 async fn prepare_clone(state: &DirectProxmox, id: u64) -> Operation {
+    prepare_clone_packages(state, id, false, false).await
+}
+async fn prepare_clone_packages(
+    state: &DirectProxmox,
+    id: u64,
+    empty: bool,
+    snapshot: bool,
+) -> Operation {
     use super::super::provisioning::plan::{Request, TemplateAttestation};
-    let definition = vmanyware_definition::Definition::parse(include_str!(concat!(
+    let mut definition = vmanyware_definition::Definition::parse(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../examples/kernel-lab.yaml"
     )))
     .unwrap();
+    if empty {
+        definition.spec.provisioning.packages.clear();
+    }
+    definition.spec.lifecycle.snapshot_after_provisioning = snapshot;
     let request = Request {
         definition_name: definition.metadata.name.clone(),
         definition_hash: definition.hash().unwrap(),
@@ -1477,7 +1826,7 @@ async fn changed_plan_and_unsafe_clone_topology_refuse_post() {
 
 async fn cloned(state: &DirectProxmox, f: &Fixture) -> (u64, Operation) {
     let id = connect(state, f).await;
-    let op = prepare_clone(state, id).await;
+    let op = prepare_clone_packages(state, id, f.empty_packages, f.post_snapshot_requested).await;
     state
         .confirm_review(id, &op.id, true, false, true)
         .await
@@ -2063,4 +2412,1254 @@ async fn generated_seed_requires_configured_creation_and_current_connection() {
     assert!(state.inspect_cloud_init_seed(id, &op.id).await.is_err());
     assert!(state.inspect_cloud_init_seed(id + 1, &op.id).await.is_err());
     assert_eq!(f.seed_reads.load(Ordering::SeqCst), 0);
+}
+
+fn regeneration_value(op: &Operation) -> serde_json::Value {
+    serde_json::to_value(op).unwrap()["cloudInit"]["regeneration"].clone()
+}
+async fn regeneration_review(state: &DirectProxmox, f: &Fixture) -> (u64, Operation, String) {
+    let (id, op) = cloud_configured(state, f).await;
+    assert!(state.prepare_seed_regeneration(id, &op.id).await.is_err());
+    state.inspect_cloud_init_seed(id, &op.id).await.unwrap();
+    let review = state.prepare_seed_regeneration(id, &op.id).await.unwrap();
+    let stage = regeneration_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (id, review, stage)
+}
+#[tokio::test]
+async fn seed_regeneration_requires_consent_and_dispatches_once_with_verified_acknowledgement() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, stage) = regeneration_review(&state, &f).await;
+    assert!(state
+        .confirm_seed_regeneration(id, &op.id, &stage, false)
+        .await
+        .is_err());
+    assert!(state.inspect_cloud_init_seed(id, &op.id).await.is_err());
+    let (a, b) = tokio::join!(
+        state.confirm_seed_regeneration(id, &op.id, &stage, true),
+        state.confirm_seed_regeneration(id, &op.id, &stage, true)
+    );
+    assert!(a.is_ok() && b.is_ok());
+    let saved = state.read_action(id, &op.id).await.unwrap();
+    assert_eq!(saved.phase, Phase::CloudInitConfigured);
+    assert_eq!(regeneration_value(&saved)["phase"], "verified");
+    assert_eq!(f.regeneration_puts.load(Ordering::SeqCst), 1);
+    assert!(state.prepare_seed_regeneration(id, &op.id).await.is_err());
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        regeneration_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "verified"
+    );
+    assert_eq!(f.regeneration_puts.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn seed_regeneration_lost_or_unrecognized_reply_cannot_reconcile_from_previews_or_replay() {
+    for reply in [Reply::LostRegeneration, Reply::UnexpectedRegeneration] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("actions");
+        let state = DirectProxmox::with_journal(path.clone());
+        let (id, op, stage) = regeneration_review(&state, &f).await;
+        let saved = state
+            .confirm_seed_regeneration(id, &op.id, &stage, true)
+            .await
+            .unwrap();
+        assert_eq!(regeneration_value(&saved)["phase"], "uncertain");
+        let reads = f.seed_reads.load(Ordering::SeqCst);
+        assert_eq!(
+            regeneration_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+            "uncertain"
+        );
+        assert!(state.inspect_cloud_init_seed(id, &op.id).await.is_err());
+        drop(state);
+        let state = DirectProxmox::with_journal(path);
+        let id = connect(&state, &f).await;
+        state
+            .confirm_seed_regeneration(id, &op.id, &stage, true)
+            .await
+            .unwrap();
+        assert_eq!(
+            regeneration_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+            "uncertain"
+        );
+        assert_eq!(f.regeneration_puts.load(Ordering::SeqCst), 1);
+        assert_eq!(f.seed_reads.load(Ordering::SeqCst), reads);
+    }
+}
+#[tokio::test]
+async fn seed_regeneration_acknowledgement_survives_restart_and_allows_only_get_postcheck() {
+    let f = fixture(Reply::BadRegeneratedSeed, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, stage) = regeneration_review(&state, &f).await;
+    let saved = state
+        .confirm_seed_regeneration(id, &op.id, &stage, true)
+        .await
+        .unwrap();
+    assert_eq!(regeneration_value(&saved)["phase"], "acknowledged");
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        regeneration_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "acknowledged"
+    );
+    f.bad_seed.store(false, Ordering::SeqCst);
+    assert_eq!(
+        regeneration_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "verified"
+    );
+    assert_eq!(f.regeneration_puts.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn seed_regeneration_cancel_changed_review_and_restart_markers_refuse_dispatch() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, stage) = regeneration_review(&state, &f).await;
+    state.cancel_seed_regeneration(id, &op.id, &stage).unwrap();
+    assert_eq!(
+        regeneration_value(
+            &state
+                .confirm_seed_regeneration(id, &op.id, &stage, true)
+                .await
+                .unwrap()
+        )["phase"],
+        "cancelled"
+    );
+    let review = state.prepare_seed_regeneration(id, &op.id).await.unwrap();
+    let stage = regeneration_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    f.changed.store(true, Ordering::SeqCst);
+    assert!(state
+        .confirm_seed_regeneration(id, &op.id, &stage, true)
+        .await
+        .is_err());
+    f.changed.store(false, Ordering::SeqCst);
+    drop(state);
+    let state = DirectProxmox::with_journal(path.clone());
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        regeneration_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "cancelled"
+    );
+    let review = state.prepare_seed_regeneration(id, &op.id).await.unwrap();
+    let stage = regeneration_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|saved| saved.id == op.id).unwrap();
+            let mut value = serde_json::to_value(saved.cloud_init.as_ref().unwrap()).unwrap();
+            value["regeneration"]["phase"] = serde_json::json!("submitting");
+            value["regeneration"]["confirmed"] = serde_json::json!(true);
+            saved.cloud_init = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        regeneration_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "uncertain"
+    );
+    state
+        .confirm_seed_regeneration(id, &op.id, &stage, true)
+        .await
+        .unwrap();
+    assert_eq!(f.regeneration_puts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn seed_regeneration_refuses_changed_preview_hash_and_expired_review_without_put() {
+    let f = fixture(Reply::ChangedSeedPreview, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op, stage) = regeneration_review(&state, &f).await;
+    f.bad_seed.store(true, Ordering::SeqCst);
+    assert!(state
+        .confirm_seed_regeneration(id, &op.id, &stage, true)
+        .await
+        .is_err());
+    f.bad_seed.store(false, Ordering::SeqCst);
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|saved| saved.id == op.id).unwrap();
+            let mut value = serde_json::to_value(saved.cloud_init.as_ref().unwrap()).unwrap();
+            value["regeneration"]["expiresAt"] = serde_json::json!(now() - 1);
+            saved.cloud_init = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    let saved = state
+        .confirm_seed_regeneration(id, &op.id, &stage, true)
+        .await
+        .unwrap();
+    assert_eq!(regeneration_value(&saved)["phase"], "cancelled");
+    assert_eq!(f.regeneration_puts.load(Ordering::SeqCst), 0);
+}
+
+fn first_start_value(op: &Operation) -> serde_json::Value {
+    serde_json::to_value(op).unwrap()["firstStart"].clone()
+}
+async fn first_start_review(state: &DirectProxmox, f: &Fixture) -> (u64, Operation, String) {
+    let (id, op, regen) = regeneration_review(state, f).await;
+    assert!(state.prepare_first_start(id, &op.id).await.is_err());
+    let saved = state
+        .confirm_seed_regeneration(id, &op.id, &regen, true)
+        .await
+        .unwrap();
+    assert_eq!(regeneration_value(&saved)["phase"], "verified");
+    let review = state.prepare_first_start(id, &op.id).await.unwrap();
+    let stage = first_start_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (id, review, stage)
+}
+#[tokio::test]
+async fn first_start_requires_consent_posts_once_and_recovers_known_task_after_restart() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, stage) = first_start_review(&state, &f).await;
+    assert!(state
+        .confirm_first_start(id, &op.id, &stage, false)
+        .await
+        .is_err());
+    assert!(state.inspect_cloud_init_seed(id, &op.id).await.is_err());
+    let (a, b) = tokio::join!(
+        state.confirm_first_start(id, &op.id, &stage, true),
+        state.confirm_first_start(id, &op.id, &stage, true)
+    );
+    assert!(a.is_ok() && b.is_ok());
+    assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    state.read_action(id, &op.id).await.unwrap();
+    let saved = state.read_action(id, &op.id).await.unwrap();
+    assert_eq!(saved.phase, Phase::CloudInitConfigured);
+    assert_eq!(first_start_value(&saved)["phase"], "started");
+    assert!(saved.note.contains("readiness remain unverified"));
+    assert!(state.prepare_first_start(id, &op.id).await.is_err());
+    state
+        .confirm_first_start(id, &op.id, &stage, true)
+        .await
+        .unwrap();
+    assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn first_start_lost_reply_requires_matching_target_task_and_never_replays() {
+    for reply in [Reply::LostFirstStart, Reply::WrongFirstStartTask] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op, stage) = first_start_review(&state, &f).await;
+        let saved = state
+            .confirm_first_start(id, &op.id, &stage, true)
+            .await
+            .unwrap();
+        assert_eq!(first_start_value(&saved)["phase"], "uncertain");
+        assert!(state
+            .attach_first_start_task(
+                id,
+                &op.id,
+                &stage,
+                f.first_start_upid.replace(":401:", ":201:"),
+                true
+            )
+            .await
+            .is_err());
+        assert!(state
+            .attach_first_start_task(
+                id,
+                &op.id,
+                &stage,
+                f.first_start_upid.replace("qmstart", "resize"),
+                true
+            )
+            .await
+            .is_err());
+        assert!(state
+            .attach_first_start_task(id, &op.id, &stage, f.first_start_upid.clone(), false)
+            .await
+            .is_err());
+        state
+            .confirm_first_start(id, &op.id, &stage, true)
+            .await
+            .unwrap();
+        let mut fields = f
+            .first_start_upid
+            .split(':')
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        fields[4] = format!("{:08X}", now().saturating_sub(3600));
+        assert!(state
+            .attach_first_start_task(id, &op.id, &stage, fields.join(":"), true)
+            .await
+            .is_err());
+        state
+            .attach_first_start_task(id, &op.id, &stage, f.first_start_upid.clone(), true)
+            .await
+            .unwrap();
+        state.read_action(id, &op.id).await.unwrap();
+        let saved = state.read_action(id, &op.id).await.unwrap();
+        assert_eq!(first_start_value(&saved)["phase"], "started");
+        assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn first_start_task_ok_requires_owned_unchanged_running_clone_and_no_pending_changes() {
+    for reply in [
+        Reply::StoppedAfterStart,
+        Reply::ChangedAfterStart,
+        Reply::ForeignAfterStart,
+        Reply::FailedFirstStart,
+        Reply::Accepted,
+    ] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op, stage) = first_start_review(&state, &f).await;
+        state
+            .confirm_first_start(id, &op.id, &stage, true)
+            .await
+            .unwrap();
+        if matches!(reply, Reply::Accepted) {
+            f.pending_resources.store(true, Ordering::SeqCst);
+        }
+        state.read_action(id, &op.id).await.unwrap();
+        let saved = state.read_action(id, &op.id).await.unwrap();
+        assert_eq!(
+            first_start_value(&saved)["phase"],
+            if matches!(reply, Reply::FailedFirstStart) {
+                "failed"
+            } else {
+                "uncertain"
+            }
+        );
+        assert!(!saved.note.contains("fixture-secret"));
+        state
+            .confirm_first_start(id, &op.id, &stage, true)
+            .await
+            .unwrap();
+        assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn first_start_cancel_changed_review_and_interrupted_marker_never_dispatch() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, stage) = first_start_review(&state, &f).await;
+    state.cancel_first_start(id, &op.id, &stage).unwrap();
+    state
+        .confirm_first_start(id, &op.id, &stage, true)
+        .await
+        .unwrap();
+    assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 0);
+    let review = state.prepare_first_start(id, &op.id).await.unwrap();
+    let stage = first_start_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    f.changed.store(true, Ordering::SeqCst);
+    assert!(state
+        .confirm_first_start(id, &op.id, &stage, true)
+        .await
+        .is_err());
+    f.changed.store(false, Ordering::SeqCst);
+    drop(state);
+    let state = DirectProxmox::with_journal(path.clone());
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        first_start_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "cancelled"
+    );
+    let review = state.prepare_first_start(id, &op.id).await.unwrap();
+    let stage = first_start_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|saved| saved.id == op.id).unwrap();
+            let mut value = serde_json::to_value(saved.first_start.as_ref().unwrap()).unwrap();
+            value["phase"] = serde_json::json!("submitting");
+            value["submittedAt"] = serde_json::json!(now());
+            saved.first_start = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        first_start_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "uncertain"
+    );
+    state
+        .confirm_first_start(id, &op.id, &stage, true)
+        .await
+        .unwrap();
+    assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn first_start_refuses_valid_but_changed_seed_preview_and_expired_review() {
+    let f = fixture(Reply::ChangedSeedPreview, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op, stage) = first_start_review(&state, &f).await;
+    f.bad_seed.store(true, Ordering::SeqCst);
+    assert!(state
+        .confirm_first_start(id, &op.id, &stage, true)
+        .await
+        .is_err());
+    f.bad_seed.store(false, Ordering::SeqCst);
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|saved| saved.id == op.id).unwrap();
+            let mut value = serde_json::to_value(saved.first_start.as_ref().unwrap()).unwrap();
+            value["expiresAt"] = serde_json::json!(now() - 1);
+            saved.first_start = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        first_start_value(
+            &state
+                .confirm_first_start(id, &op.id, &stage, true)
+                .await
+                .unwrap()
+        )["phase"],
+        "cancelled"
+    );
+    assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 0);
+}
+
+async fn started_creation(state: &DirectProxmox, f: &Fixture) -> (u64, Operation) {
+    let (id, op, stage) = first_start_review(state, f).await;
+    state
+        .confirm_first_start(id, &op.id, &stage, true)
+        .await
+        .unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    let saved = state.read_action(id, &op.id).await.unwrap();
+    assert_eq!(first_start_value(&saved)["phase"], "started");
+    (id, saved)
+}
+#[tokio::test]
+async fn guest_network_is_mac_bound_read_only_and_ssh_preparation_reobserves_without_trust() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op) = started_creation(&state, &f).await;
+    let saved = state.read_guest_network(id, &op.id).await.unwrap();
+    let network = first_start_value(&saved)["guestNetwork"].clone();
+    assert_eq!(network["ipv4"], "192.0.2.41");
+    assert_eq!(network["interface"], "ens18");
+    assert_eq!(network["mac"], "02:00:00:00:04:01");
+    let prepared =
+        serde_json::to_value(state.prepare_guest_ssh(id, &op.id).await.unwrap()).unwrap();
+    assert_eq!(prepared["target"]["host"], "192.0.2.41");
+    assert_eq!(prepared["target"]["port"], 22);
+    assert_eq!(
+        prepared["target"]["username"],
+        op.creation.as_ref().unwrap().guest_user()
+    );
+    assert!(prepared["target"].get("fingerprint").is_none());
+    assert_eq!(f.network_reads.load(Ordering::SeqCst), 2);
+    assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+    assert_eq!(f.regeneration_puts.load(Ordering::SeqCst), 1);
+    assert_eq!(f.posts.load(Ordering::SeqCst), 1);
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        first_start_value(&state.read_action(id, &op.id).await.unwrap())["guestNetwork"]["ipv4"],
+        "192.0.2.41"
+    );
+    assert_eq!(f.network_reads.load(Ordering::SeqCst), 2);
+}
+#[tokio::test]
+async fn guest_network_failure_invalidates_saved_address_and_refuses_ssh_handoff() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op) = started_creation(&state, &f).await;
+    assert!(
+        first_start_value(&state.read_guest_network(id, &op.id).await.unwrap())
+            .get("guestNetwork")
+            .is_some()
+    );
+    f.network_bad.store(true, Ordering::SeqCst);
+    let saved = state.read_guest_network(id, &op.id).await.unwrap();
+    assert!(first_start_value(&saved).get("guestNetwork").is_none());
+    assert!(!saved.note.contains("fixture-secret"));
+    assert!(state.prepare_guest_ssh(id, &op.id).await.is_err());
+    assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn guest_network_refuses_wrong_mac_ambiguity_permission_config_change_and_paused_guest() {
+    for reply in [
+        Reply::GuestWrongMac,
+        Reply::GuestDuplicateMac,
+        Reply::GuestAmbiguousIpv4,
+        Reply::GuestNetworkForbidden,
+        Reply::ChangedDuringNetwork,
+        Reply::GuestPaused,
+    ] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op) = started_creation(&state, &f).await;
+        let saved = state.read_guest_network(id, &op.id).await.unwrap();
+        assert!(first_start_value(&saved).get("guestNetwork").is_none());
+        assert!(!saved.note.contains("fixture-secret"));
+        assert_eq!(saved.phase, Phase::CloudInitConfigured);
+        assert_eq!(f.first_start_posts.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn guest_network_requires_verified_start_and_current_connection() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op, _) = first_start_review(&state, &f).await;
+    assert!(state.read_guest_network(id, &op.id).await.is_err());
+    assert!(state.prepare_guest_ssh(id, &op.id).await.is_err());
+    assert!(state.read_guest_network(id + 1, &op.id).await.is_err());
+    assert_eq!(f.network_reads.load(Ordering::SeqCst), 0);
+}
+
+fn clean_cloud_report() -> serde_json::Value {
+    let stage = serde_json::json!({"errors":[],"recoverable_errors":{},"start":1.0,"finished":2.0});
+    serde_json::json!({"status":"done","extended_status":"done","errors":[],"recoverable_errors":{},"init-local":stage,"init":stage,"modules-config":stage,"modules-final":stage})
+}
+fn cloud_probe_value(op: &Operation) -> serde_json::Value {
+    first_start_value(op)["cloudProbe"].clone()
+}
+async fn cloud_probe_review(state: &DirectProxmox, f: &Fixture) -> (u64, Operation, String) {
+    let (id, op) = started_creation(state, f).await;
+    let review = state.prepare_cloud_probe(id, &op.id).await.unwrap();
+    let probe = cloud_probe_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (id, review, probe)
+}
+#[tokio::test]
+async fn cloud_probe_fixed_command_is_reviewed_once_and_pid_recovers_after_restart() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, probe) = cloud_probe_review(&state, &f).await;
+    assert!(state
+        .confirm_cloud_probe(id, &op.id, &probe, false)
+        .await
+        .is_err());
+    let (a, b) = tokio::join!(
+        state.confirm_cloud_probe(id, &op.id, &probe, true),
+        state.confirm_cloud_probe(id, &op.id, &probe, true)
+    );
+    assert!(a.is_ok() && b.is_ok());
+    assert_eq!(f.probe_execs.load(Ordering::SeqCst), 1);
+    drop(state);
+    let state = DirectProxmox::with_journal(path.clone());
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        cloud_probe_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "pending"
+    );
+    let saved = state.read_action(id, &op.id).await.unwrap();
+    assert_eq!(cloud_probe_value(&saved)["phase"], "clean");
+    assert_eq!(saved.phase, Phase::CloudInitConfigured);
+    assert!(saved.note.contains("readiness remain unverified"));
+    assert!(!std::fs::read_to_string(path.join("journal.json"))
+        .unwrap()
+        .contains("out-data"));
+    assert!(state.prepare_cloud_probe(id, &op.id).await.is_err());
+    assert_eq!(f.probe_execs.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn cloud_probe_lost_or_invalid_pid_is_uncertain_without_replay() {
+    for reply in [Reply::LostCloudProbe, Reply::InvalidProbePid] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op, probe) = cloud_probe_review(&state, &f).await;
+        let saved = state
+            .confirm_cloud_probe(id, &op.id, &probe, true)
+            .await
+            .unwrap();
+        assert_eq!(cloud_probe_value(&saved)["phase"], "uncertain");
+        state
+            .confirm_cloud_probe(id, &op.id, &probe, true)
+            .await
+            .unwrap();
+        state.read_action(id, &op.id).await.unwrap();
+        assert!(state.prepare_cloud_probe(id, &op.id).await.is_err());
+        assert_eq!(f.probe_execs.load(Ordering::SeqCst), 1);
+        assert_eq!(f.probe_reads.load(Ordering::SeqCst), 0);
+    }
+}
+#[tokio::test]
+async fn cloud_probe_dirty_truncated_and_not_finished_results_never_claim_clean() {
+    for reply in [
+        Reply::DirtyCloudProbe,
+        Reply::TruncatedCloudProbe,
+        Reply::WaitingCloudProbe,
+    ] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("actions");
+        let state = DirectProxmox::with_journal(path.clone());
+        let (id, op, probe) = cloud_probe_review(&state, &f).await;
+        state
+            .confirm_cloud_probe(id, &op.id, &probe, true)
+            .await
+            .unwrap();
+        state.read_action(id, &op.id).await.unwrap();
+        let saved = state.read_action(id, &op.id).await.unwrap();
+        assert_eq!(
+            cloud_probe_value(&saved)["phase"],
+            if matches!(reply, Reply::WaitingCloudProbe) {
+                "waiting_cloud_init"
+            } else {
+                "failed"
+            }
+        );
+        assert!(!saved.note.contains("fixture-secret"));
+        assert!(!std::fs::read_to_string(path.join("journal.json"))
+            .unwrap()
+            .contains("fixture-secret"));
+        if matches!(reply, Reply::WaitingCloudProbe) {
+            let next = state.prepare_cloud_probe(id, &op.id).await.unwrap();
+            assert_ne!(cloud_probe_value(&next)["id"], probe);
+            assert_eq!(cloud_probe_value(&next)["phase"], "review");
+        } else {
+            assert!(state.prepare_cloud_probe(id, &op.id).await.is_err());
+        }
+        assert_eq!(f.probe_execs.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn cloud_probe_deadline_expires_without_extending_or_reexecuting() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op, probe) = cloud_probe_review(&state, &f).await;
+    state
+        .confirm_cloud_probe(id, &op.id, &probe, true)
+        .await
+        .unwrap();
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|saved| saved.id == op.id).unwrap();
+            let stage = saved.first_start.as_mut().unwrap();
+            let mut value = serde_json::to_value(stage.cloud_probe.as_ref().unwrap()).unwrap();
+            value["deadline"] = serde_json::json!(now() - 1);
+            stage.cloud_probe = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        cloud_probe_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "timed_out"
+    );
+    assert_eq!(f.probe_execs.load(Ordering::SeqCst), 1);
+    assert_eq!(f.probe_reads.load(Ordering::SeqCst), 0);
+}
+#[tokio::test]
+async fn cloud_probe_cancel_review_restart_and_interrupted_dispatch_do_not_execute() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, probe) = cloud_probe_review(&state, &f).await;
+    state.cancel_cloud_probe(id, &op.id, &probe).unwrap();
+    state
+        .confirm_cloud_probe(id, &op.id, &probe, true)
+        .await
+        .unwrap();
+    state.prepare_cloud_probe(id, &op.id).await.unwrap();
+    drop(state);
+    let state = DirectProxmox::with_journal(path.clone());
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        cloud_probe_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "cancelled"
+    );
+    let review = state.prepare_cloud_probe(id, &op.id).await.unwrap();
+    let probe = cloud_probe_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|saved| saved.id == op.id).unwrap();
+            let stage = saved.first_start.as_mut().unwrap();
+            let mut value = serde_json::to_value(stage.cloud_probe.as_ref().unwrap()).unwrap();
+            value["phase"] = serde_json::json!("submitting");
+            value["deadline"] = serde_json::json!(now() + 300);
+            stage.cloud_probe = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        cloud_probe_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "uncertain"
+    );
+    state
+        .confirm_cloud_probe(id, &op.id, &probe, true)
+        .await
+        .unwrap();
+    assert_eq!(f.probe_execs.load(Ordering::SeqCst), 0);
+}
+
+fn packages_value(op: &Operation) -> serde_json::Value {
+    serde_json::to_value(op).unwrap()["packages"].clone()
+}
+async fn package_review(state: &DirectProxmox, f: &Fixture) -> (u64, Operation, String) {
+    let (id, op, probe) = cloud_probe_review(state, f).await;
+    assert!(state.prepare_packages(id, &op.id).await.is_err());
+    state
+        .confirm_cloud_probe(id, &op.id, &probe, true)
+        .await
+        .unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    let review = state.prepare_packages(id, &op.id).await.unwrap();
+    let stage = packages_value(&review)["id"].as_str().unwrap().to_string();
+    (id, review, stage)
+}
+#[tokio::test]
+async fn packages_require_independent_verification_after_one_install_and_recover_both_pids() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, stage) = package_review(&state, &f).await;
+    assert!(state
+        .confirm_packages(id, &op.id, &stage, false, false)
+        .await
+        .is_err());
+    let (a, b) = tokio::join!(
+        state.confirm_packages(id, &op.id, &stage, true, false),
+        state.confirm_packages(id, &op.id, &stage, true, false)
+    );
+    assert!(a.is_ok() && b.is_ok());
+    assert_eq!(f.package_installs.load(Ordering::SeqCst), 1);
+    drop(state);
+    let state = DirectProxmox::with_journal(path.clone());
+    let id = connect(&state, &f).await;
+    state.read_action(id, &op.id).await.unwrap();
+    let installed = state.read_action(id, &op.id).await.unwrap();
+    assert_eq!(packages_value(&installed)["phase"], "awaiting_verification");
+    assert_eq!(f.package_verifications.load(Ordering::SeqCst), 0);
+    assert!(state
+        .confirm_packages(id, &op.id, &stage, false, true)
+        .await
+        .is_err());
+    let (a, b) = tokio::join!(
+        state.confirm_packages(id, &op.id, &stage, true, true),
+        state.confirm_packages(id, &op.id, &stage, true, true)
+    );
+    assert!(a.is_ok() && b.is_ok());
+    assert_eq!(f.package_verifications.load(Ordering::SeqCst), 1);
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    state.read_action(id, &op.id).await.unwrap();
+    let saved = state.read_action(id, &op.id).await.unwrap();
+    assert_eq!(packages_value(&saved)["phase"], "verified");
+    assert_eq!(saved.phase, Phase::CloudInitConfigured);
+    assert!(saved.note.contains("readiness remain unverified"));
+    assert!(state.prepare_packages(id, &op.id).await.is_err());
+    state
+        .confirm_packages(id, &op.id, &stage, true, false)
+        .await
+        .unwrap();
+    state
+        .confirm_packages(id, &op.id, &stage, true, true)
+        .await
+        .unwrap();
+    assert_eq!(f.package_installs.load(Ordering::SeqCst), 1);
+    assert_eq!(f.package_verifications.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn packages_lost_install_or_verification_pid_never_replay() {
+    for reply in [Reply::LostPackageInstall, Reply::LostPackageVerify] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op, stage) = package_review(&state, &f).await;
+        let mut saved = state
+            .confirm_packages(id, &op.id, &stage, true, false)
+            .await
+            .unwrap();
+        if matches!(reply, Reply::LostPackageVerify) {
+            state.read_action(id, &op.id).await.unwrap();
+            state.read_action(id, &op.id).await.unwrap();
+            saved = state
+                .confirm_packages(id, &op.id, &stage, true, true)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            packages_value(&saved)["phase"],
+            if matches!(reply, Reply::LostPackageInstall) {
+                "uncertain_install"
+            } else {
+                "uncertain_verify"
+            }
+        );
+        state
+            .confirm_packages(id, &op.id, &stage, true, false)
+            .await
+            .unwrap();
+        state
+            .confirm_packages(id, &op.id, &stage, true, true)
+            .await
+            .unwrap();
+        state.read_action(id, &op.id).await.unwrap();
+        assert!(state.prepare_packages(id, &op.id).await.is_err());
+        assert_eq!(f.package_installs.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            f.package_verifications.load(Ordering::SeqCst),
+            usize::from(matches!(reply, Reply::LostPackageVerify))
+        );
+    }
+}
+#[tokio::test]
+async fn packages_reject_install_failure_and_exit_zero_without_verification_proof() {
+    for reply in [Reply::FailedPackageInstall, Reply::WrongPackageVerification] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("actions");
+        let state = DirectProxmox::with_journal(path.clone());
+        let (id, op, stage) = package_review(&state, &f).await;
+        state
+            .confirm_packages(id, &op.id, &stage, true, false)
+            .await
+            .unwrap();
+        state.read_action(id, &op.id).await.unwrap();
+        let mut saved = state.read_action(id, &op.id).await.unwrap();
+        if matches!(reply, Reply::WrongPackageVerification) {
+            state
+                .confirm_packages(id, &op.id, &stage, true, true)
+                .await
+                .unwrap();
+            state.read_action(id, &op.id).await.unwrap();
+            saved = state.read_action(id, &op.id).await.unwrap();
+        }
+        assert_eq!(packages_value(&saved)["phase"], "failed");
+        assert!(!saved.note.contains("fixture-secret"));
+        assert!(!std::fs::read_to_string(path.join("journal.json"))
+            .unwrap()
+            .contains("fixture-secret"));
+        assert_eq!(f.package_installs.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn packages_empty_set_is_explicit_noop_with_no_package_process() {
+    let f = fixture(Reply::EmptyPackages, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op, stage) = package_review(&state, &f).await;
+    assert_eq!(packages_value(&op)["declarations"], serde_json::json!([]));
+    let saved = state
+        .confirm_packages(id, &op.id, &stage, true, false)
+        .await
+        .unwrap();
+    assert_eq!(packages_value(&saved)["phase"], "no_packages");
+    assert!(saved.note.contains("no guest package process"));
+    assert_eq!(f.package_installs.load(Ordering::SeqCst), 0);
+    assert_eq!(f.package_verifications.load(Ordering::SeqCst), 0);
+}
+#[tokio::test]
+async fn packages_cancel_changed_config_restart_and_deadline_refuse_execution() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op, stage) = package_review(&state, &f).await;
+    state.cancel_packages(id, &op.id, &stage).unwrap();
+    state
+        .confirm_packages(id, &op.id, &stage, true, false)
+        .await
+        .unwrap();
+    let review = state.prepare_packages(id, &op.id).await.unwrap();
+    let stage = packages_value(&review)["id"].as_str().unwrap().to_string();
+    f.changed.store(true, Ordering::SeqCst);
+    assert!(state
+        .confirm_packages(id, &op.id, &stage, true, false)
+        .await
+        .is_err());
+    f.changed.store(false, Ordering::SeqCst);
+    drop(state);
+    let state = DirectProxmox::with_journal(path.clone());
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        packages_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "cancelled"
+    );
+    let review = state.prepare_packages(id, &op.id).await.unwrap();
+    let stage = packages_value(&review)["id"].as_str().unwrap().to_string();
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|saved| saved.id == op.id).unwrap();
+            let mut value = serde_json::to_value(saved.packages.as_ref().unwrap()).unwrap();
+            value["phase"] = serde_json::json!("submitting_install");
+            value["confirmed"] = serde_json::json!(true);
+            value["deadline"] = serde_json::json!(now() + 1200);
+            saved.packages = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        packages_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "uncertain_install"
+    );
+    state
+        .confirm_packages(id, &op.id, &stage, true, false)
+        .await
+        .unwrap();
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|saved| saved.id == op.id).unwrap();
+            let mut value = serde_json::to_value(saved.packages.as_ref().unwrap()).unwrap();
+            value["deadline"] = serde_json::json!(now() - 1);
+            saved.packages = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        packages_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "timed_out"
+    );
+    assert_eq!(f.package_installs.load(Ordering::SeqCst), 0);
+}
+
+fn post_snapshot_value(op: &Operation) -> serde_json::Value {
+    serde_json::to_value(op).unwrap()["postSnapshot"].clone()
+}
+async fn packages_verified(state: &DirectProxmox, f: &Fixture) -> (u64, Operation) {
+    let (id, op, stage) = package_review(state, f).await;
+    state
+        .confirm_packages(id, &op.id, &stage, true, false)
+        .await
+        .unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    state
+        .confirm_packages(id, &op.id, &stage, true, true)
+        .await
+        .unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    let saved = state.read_action(id, &op.id).await.unwrap();
+    assert_eq!(packages_value(&saved)["phase"], "verified");
+    (id, saved)
+}
+#[tokio::test]
+async fn post_snapshot_unrequested_definition_records_no_snapshot_or_task() {
+    let f = fixture(Reply::Accepted, MachineKind::Qemu, Action::Create).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op) = packages_verified(&state, &f).await;
+    let saved = state.prepare_post_snapshot(id, &op.id).await.unwrap();
+    assert_eq!(post_snapshot_value(&saved)["phase"], "not_requested");
+    assert_eq!(f.post_snapshot_posts.load(Ordering::SeqCst), 0);
+}
+#[tokio::test]
+async fn post_snapshot_confirms_once_checks_parent_only_change_and_recovers_new_digest_after_restart(
+) {
+    let f = fixture(
+        Reply::RequestedPostSnapshot,
+        MachineKind::Qemu,
+        Action::Create,
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op) = packages_verified(&state, &f).await;
+    let review = state.prepare_post_snapshot(id, &op.id).await.unwrap();
+    let stage = post_snapshot_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(state
+        .confirm_post_snapshot(id, &op.id, &stage, false)
+        .await
+        .is_err());
+    let (a, b) = tokio::join!(
+        state.confirm_post_snapshot(id, &op.id, &stage, true),
+        state.confirm_post_snapshot(id, &op.id, &stage, true)
+    );
+    assert!(a.is_ok() || b.is_ok());
+    assert_eq!(f.post_snapshot_posts.load(Ordering::SeqCst), 1);
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    state.read_action(id, &op.id).await.unwrap();
+    let saved = state.read_action(id, &op.id).await.unwrap();
+    assert_eq!(post_snapshot_value(&saved)["phase"], "verified");
+    assert_eq!(post_snapshot_value(&saved)["afterDigest"], "f".repeat(40));
+    assert_eq!(saved.phase, Phase::CloudInitConfigured);
+    let network = state.read_guest_network(id, &op.id).await.unwrap();
+    assert_eq!(
+        first_start_value(&network)["guestNetwork"]["ipv4"],
+        "192.0.2.41"
+    );
+    assert!(state.prepare_post_snapshot(id, &op.id).await.is_err());
+    assert_eq!(f.post_snapshot_posts.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
+async fn post_snapshot_lost_or_wrong_task_needs_target_time_consent_without_replay() {
+    for reply in [Reply::LostPostSnapshot, Reply::WrongPostSnapshotTask] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op) = packages_verified(&state, &f).await;
+        let review = state.prepare_post_snapshot(id, &op.id).await.unwrap();
+        let stage = post_snapshot_value(&review)["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            post_snapshot_value(
+                &state
+                    .confirm_post_snapshot(id, &op.id, &stage, true)
+                    .await
+                    .unwrap()
+            )["phase"],
+            "uncertain"
+        );
+        assert!(state
+            .attach_post_snapshot_task(
+                id,
+                &op.id,
+                &stage,
+                f.post_snapshot_upid.replace(":401:", ":201:"),
+                true
+            )
+            .await
+            .is_err());
+        assert!(state
+            .attach_post_snapshot_task(id, &op.id, &stage, f.post_snapshot_upid.clone(), false)
+            .await
+            .is_err());
+        state
+            .confirm_post_snapshot(id, &op.id, &stage, true)
+            .await
+            .unwrap();
+        let mut fields = f
+            .post_snapshot_upid
+            .split(':')
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        fields[4] = format!("{:08X}", now().saturating_sub(3600));
+        assert!(state
+            .attach_post_snapshot_task(id, &op.id, &stage, fields.join(":"), true)
+            .await
+            .is_err());
+        state
+            .attach_post_snapshot_task(id, &op.id, &stage, f.post_snapshot_upid.clone(), true)
+            .await
+            .unwrap();
+        state.read_action(id, &op.id).await.unwrap();
+        assert_eq!(
+            post_snapshot_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+            "verified"
+        );
+        assert_eq!(f.post_snapshot_posts.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn post_snapshot_task_ok_rejects_missing_ram_incomplete_or_changed_configuration() {
+    for reply in [
+        Reply::MissingPostSnapshot,
+        Reply::RamPostSnapshot,
+        Reply::IncompletePostSnapshot,
+        Reply::ChangedPostSnapshotConfig,
+        Reply::FailedPostSnapshot,
+    ] {
+        let f = fixture(reply, MachineKind::Qemu, Action::Create).await;
+        let dir = tempfile::tempdir().unwrap();
+        let state = DirectProxmox::with_journal(dir.path().join("actions"));
+        let (id, op) = packages_verified(&state, &f).await;
+        let review = state.prepare_post_snapshot(id, &op.id).await.unwrap();
+        let stage = post_snapshot_value(&review)["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        state
+            .confirm_post_snapshot(id, &op.id, &stage, true)
+            .await
+            .unwrap();
+        state.read_action(id, &op.id).await.unwrap();
+        let saved = state.read_action(id, &op.id).await.unwrap();
+        assert_eq!(
+            post_snapshot_value(&saved)["phase"],
+            if matches!(reply, Reply::FailedPostSnapshot) {
+                "failed"
+            } else {
+                "uncertain"
+            }
+        );
+        assert!(post_snapshot_value(&saved)["afterDigest"].is_null());
+        assert!(!saved.note.contains("fixture-secret"));
+        assert_eq!(f.post_snapshot_posts.load(Ordering::SeqCst), 1);
+    }
+}
+#[tokio::test]
+async fn post_snapshot_reviews_cancel_and_interrupted_dispatch_never_replays() {
+    let f = fixture(
+        Reply::RequestedPostSnapshot,
+        MachineKind::Qemu,
+        Action::Create,
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions");
+    let state = DirectProxmox::with_journal(path.clone());
+    let (id, op) = packages_verified(&state, &f).await;
+    let review = state.prepare_post_snapshot(id, &op.id).await.unwrap();
+    let stage = post_snapshot_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    state.cancel_post_snapshot(id, &op.id, &stage).unwrap();
+    state
+        .confirm_post_snapshot(id, &op.id, &stage, true)
+        .await
+        .unwrap();
+    state.prepare_post_snapshot(id, &op.id).await.unwrap();
+    drop(state);
+    let state = DirectProxmox::with_journal(path.clone());
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        post_snapshot_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "cancelled"
+    );
+    let review = state.prepare_post_snapshot(id, &op.id).await.unwrap();
+    let stage = post_snapshot_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|saved| saved.id == op.id).unwrap();
+            let mut value = serde_json::to_value(saved.post_snapshot.as_ref().unwrap()).unwrap();
+            value["phase"] = serde_json::json!("submitting");
+            value["confirmed"] = serde_json::json!(true);
+            saved.post_snapshot = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    drop(state);
+    let state = DirectProxmox::with_journal(path);
+    let id = connect(&state, &f).await;
+    assert_eq!(
+        post_snapshot_value(&state.read_action(id, &op.id).await.unwrap())["phase"],
+        "uncertain"
+    );
+    state
+        .confirm_post_snapshot(id, &op.id, &stage, true)
+        .await
+        .unwrap();
+    assert_eq!(f.post_snapshot_posts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn post_snapshot_requires_finished_packages_and_refuses_changed_or_expired_review() {
+    let f = fixture(
+        Reply::RequestedPostSnapshot,
+        MachineKind::Qemu,
+        Action::Create,
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = DirectProxmox::with_journal(dir.path().join("actions"));
+    let (id, op, packages) = package_review(&state, &f).await;
+    assert!(state.prepare_post_snapshot(id, &op.id).await.is_err());
+    state
+        .confirm_packages(id, &op.id, &packages, true, false)
+        .await
+        .unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    assert!(state.prepare_post_snapshot(id, &op.id).await.is_err());
+    state
+        .confirm_packages(id, &op.id, &packages, true, true)
+        .await
+        .unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    state.read_action(id, &op.id).await.unwrap();
+    let review = state.prepare_post_snapshot(id, &op.id).await.unwrap();
+    let stage = post_snapshot_value(&review)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    f.changed.store(true, Ordering::SeqCst);
+    assert!(state
+        .confirm_post_snapshot(id, &op.id, &stage, true)
+        .await
+        .is_err());
+    f.changed.store(false, Ordering::SeqCst);
+    state
+        .journal
+        .edit(|ops| {
+            let saved = ops.iter_mut().find(|saved| saved.id == op.id).unwrap();
+            let mut value = serde_json::to_value(saved.post_snapshot.as_ref().unwrap()).unwrap();
+            value["expiresAt"] = serde_json::json!(now() - 1);
+            saved.post_snapshot = Some(serde_json::from_value(value).unwrap());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        post_snapshot_value(
+            &state
+                .confirm_post_snapshot(id, &op.id, &stage, true)
+                .await
+                .unwrap()
+        )["phase"],
+        "cancelled"
+    );
+    assert_eq!(f.post_snapshot_posts.load(Ordering::SeqCst), 0);
 }
