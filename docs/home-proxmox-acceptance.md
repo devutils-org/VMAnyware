@@ -172,9 +172,13 @@ Review stopped status, exact scsi0 size, Cloud-Init drive, bridge and agent sett
 before the separately gated final command `qm template 9000`. Approval may cover
 conversion after that review, but never starting the source template. Do not
 replay a partially successful import or destroy resources automatically.
-Image-default-user attestation still requires inspection of the exact prepared
-image's default-user configuration/locked-account metadata and absence of inherited
-authorized keys before confirmed application creation. No SSH key or password is
+Image-default-user inspection, 2026-12-09 (user-run, read-only virt-cat/virt-ls on
+prepared-agent.qcow2): cloud.cfg default_user name debian, lock_passwd True,
+disable_root true; cloud.cfg.d holds 01_debian_cloud.cfg (re-declares default_user
+with lock_passwd True; no ssh_authorized_keys/ssh_pwauth/chpasswd), 05_logging.cfg
+and README; no debian entry in /etc/passwd (grep exit 1); /home and /root/.ssh list
+nothing. This supports the locked-password and no-inherited-keys attestations for
+the image imported into template 9000; it is not a live guest observation. No SSH key or password is
 added by this proposal. No test clone/start/snapshot/delete is included.
 
 ## First application create: scoped ACL proposal

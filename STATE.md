@@ -18,6 +18,9 @@ docs/home-proxmox-acceptance.md. Agreed creation inputs: VMID 9001 (only VMID th
 token may allocate), no VLAN tag, template 9000, local-lvm, vmbr0, scsi0, user
 debian.
 
+Read-only creation plan check passed in the app; image default-user evidence
+recorded in docs/home-proxmox-acceptance.md (locked debian, no inherited keys).
+
 Next task: user runs the reviewed disposable creation of VM 9001 in the Mac app
 (plan, review, clone, start, readiness); first real guest DHCP lease/SSH evidence.
 
