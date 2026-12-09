@@ -7,6 +7,16 @@ Current direct real application creation remains unverified. See the
 No VM, network, storage or credential modification is authorized by this plan.
 The complete product specification remains VMAnyware.md.
 
+
+> **Reset 2026-12-09 (user-run, user-approved "delete everything"):** VMs 100,
+> 110 (old control plane), 9002 (lab-1) and template 9000 destroyed with purge and
+> unreferenced disks; local-lvm empty. User vmanyware@pve (tokens iphone-test,
+> dev-readonly, control-plane) and all eight VMAnyware* roles deleted; stale token
+> ACL lines pending removal from user.cfg. The app key was removed from root's
+> authorized_keys (node key root@debian-btw kept). Kept: host OS, vmbr0/NAT,
+> Tailscale, dnsmasq DHCP on vmbr0. Everything below this note about template 9000,
+> grants and the image is historical; a fresh setup will replace it.
+
 ## Target and boundaries
 
 - Endpoint: https://192.168.1.36:8006, node debian-btw, Proxmox 9.2.21.

@@ -1,5 +1,23 @@
 # VMAnyware — current state
 
+## 2026-12-09 — Proxmox dev reset
+
+First real creation attempt (VM 9001) was refused: the app used token
+vmanyware@pve!iphone-test (only PVEAuditor), while grants had gone to other tokens
+(dev-readonly, control-plane) and per-VMID ACLs had vanished with destroyed VMs.
+User chose a full dev reset (all test data). User-run on debian-btw: VMs 100, 110,
+9002 and template 9000 destroyed (local-lvm empty); vmanyware@pve with its three
+tokens and all eight VMAnyware* roles deleted; app key removed from root
+authorized_keys. Pending: stale token ACL lines in user.cfg, test image/ISO
+removal, Mac app data reset. Kept: host OS, vmbr0/NAT, Tailscale, dnsmasq.
+App gaps found: two-minute review expiry is easy to miss; provisioning pauses when
+the modal closes without warning; authorization errors hide Proxmox's
+"Permission check failed (path, privilege)" detail.
+
+Next task: finish cleanup, then a documented fresh setup: one user, one token,
+pool-scoped grants (needs the app to pass pool on clone; ADR first), template
+rebuilt by a reviewed script.
+
 ## 2026-12-09 — Bridge diagnosis corrected: SDN.Audit visibility
 
 User host output: vmbr0 is UP and declared in /etc/network/interfaces (no
