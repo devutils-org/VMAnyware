@@ -149,7 +149,7 @@ impl Provider {
             self.network_guard(op, stage).await?;
             let mac = network_parts(&op.cloud_init.as_ref().ok_or(INVALID)?.network)
                 .ok_or(INVALID)?
-                .0;
+                .mac;
             let network: Network = self
                 .get(
                     &[

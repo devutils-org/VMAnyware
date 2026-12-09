@@ -8,19 +8,7 @@ const UNAVAILABLE:&str="Secure token storage is unavailable or access was denied
 const MISSING: &str =
     "No saved token for this Proxmox address, token ID and certificate. Enter the token manually.";
 
-#[derive(Debug, PartialEq, Eq)]
-// Only the iOS backend and isolated fake store construct platform errors.
-#[cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
-pub(super) enum StoreError {
-    Missing,
-    Unavailable,
-}
-pub(super) trait Store: Send {
-    fn read(&mut self, account: &str) -> Result<Zeroizing<Vec<u8>>, StoreError>;
-    fn write(&mut self, account: &str, secret: &[u8]) -> Result<(), StoreError>;
-    fn delete(&mut self, account: &str) -> Result<(), StoreError>;
-}
-
+use crate::device_secret::{Store, StoreError};
 #[derive(Clone)]
 pub(super) struct Vault(Option<Arc<Mutex<Box<dyn Store>>>>);
 impl Default for Vault {
@@ -32,7 +20,9 @@ impl Vault {
     pub fn platform() -> Self {
         #[cfg(all(target_os = "ios", not(test)))]
         {
-            Self(Some(Arc::new(Mutex::new(Box::new(ios::IosStore)))))
+            Self(Some(Arc::new(Mutex::new(Box::new(
+                crate::device_secret::IosStore::new("dev.vmanyware.client.proxmox-token.v1"),
+            )))))
         }
         #[cfg(not(all(target_os = "ios", not(test))))]
         {
@@ -197,7 +187,5 @@ pub async fn forget_proxmox_token(
         .await
 }
 
-#[cfg(target_os = "ios")]
-mod ios;
 #[cfg(test)]
 mod tests;

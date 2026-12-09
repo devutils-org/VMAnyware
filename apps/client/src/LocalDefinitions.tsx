@@ -8,6 +8,8 @@ export function LocalDefinitions({ native }: { native: boolean }) {
   const [records, setRecords] = useState<DefinitionRecord[]>([]);
   const [yaml, setYaml] = useState(example);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const [removal, setRemoval] = useState<DefinitionRecord | null>(null);
+  const removing = useRef(false);
   const active = useRef(true), epoch = useRef(0);
   useEffect(() => {
     active.current = true; const current = ++epoch.current;
@@ -25,24 +27,45 @@ export function LocalDefinitions({ native }: { native: boolean }) {
     } catch (reason) { if (active.current) setError(String(reason)); }
     finally { if (active.current) setBusy(false); }
   }
-  return <main className="content stack local-definitions"><h1>Environment definitions</h1>
-    <p>Save reusable configuration on this device. Saving does not create or change a VM.</p>
-    <section className="panel"><div className="panel-header"><h2>Definition YAML</h2></div><div className="panel-body stack">
+  async function remove() {
+    if (!removal || !native || busy || removing.current) return;
+    removing.current = true;
+    const selected = removal, current = ++epoch.current;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await invoke("remove_local_definition", { name: selected.name, hash: selected.hash, confirmed: true });
+      if (!active.current || epoch.current !== current) return;
+      setRecords(records => records.filter(record => record.name !== selected.name || record.hash !== selected.hash));
+      setRemoval(null); setNotice(`Removed saved definition: ${selected.name}. YAML in the editor is kept.`);
+    } catch (reason) { if (active.current && epoch.current === current) setError(String(reason)); }
+    finally { removing.current = false; if (active.current && epoch.current === current) setBusy(false); }
+  }
+  return <main className="content stack local-definitions"><header className="page-heading"><p className="eyebrow">Define once. Use again.</p><h1>Environment definitions</h1>
+    <p>Save reusable configuration on this device. Saving does not create or change a VM.</p></header>
+    <div className="definitions-layout"><section className="panel"><div className="panel-header"><h2>Definition YAML</h2><span className="section-caption">Environment blueprint</span></div><div className="panel-body stack">
       <label htmlFor="local-definition-yaml">Version 1 environment definition</label>
       <textarea id="local-definition-yaml" rows={18} value={yaml} onChange={event => { setYaml(event.target.value); setNotice(""); setError(""); }} disabled={busy} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
       <p className="hint">The example contains a demonstration public SSH key: replace it with your own public key from SSH keys. Never paste a private key, token or password. Existing names cannot be overwritten; change metadata.name to save a new definition.</p>
-      <div className="actions-row"><button type="button" disabled={!native || busy} onClick={() => void submit(false)}>Validate YAML</button><button type="button" disabled={!native || busy} onClick={() => void submit(true)}>Save definition</button></div>
+      <div className="actions-row"><button type="button" disabled={!native || busy} onClick={() => void submit(false)}>Validate YAML</button><button type="button" className="primary" disabled={!native || busy} onClick={() => void submit(true)}>Save definition</button></div>
       {!native && <p className="hint">Open the installed app to use local storage.</p>}
       {busy && <p role="status">Checking definition…</p>}
       {notice && <p role="status" className="mono">{notice}</p>}
       {error && <p role="alert" className="error">{error}</p>}
     </div></section>
     <section className="panel"><div className="panel-header"><h2>Saved on this device</h2></div><div className="panel-body stack">
-      {!records.length && <p>No local definitions saved yet.</p>}
+      {!records.length && <div className="definition-empty"><h3>Your next environment starts here.</h3><p>No local definitions saved yet.</p><p className="hint">Give the example a name, add your public SSH key, then validate and save it.</p></div>}
       {records.map(record => <article key={record.name} className="direct-operation"><h3>{record.name}</h3><p className="mono">SHA-256 {record.hash}</p><p>Revision {record.revision} · {new Date(record.createdAt * 1000).toLocaleString()}</p>
         <button type="button" disabled={busy} onClick={() => { setYaml(record.yaml); setNotice(`Loaded canonical YAML for ${record.name}. Copy it from the editor to keep a backup.`); setError(""); }}>Load {record.name}</button>
+        <button type="button" className="danger" disabled={!native || busy} onClick={() => { setRemoval(record); setError(""); setNotice(""); }}>Remove {record.name}</button>
+        {removal?.name === record.name && removal.hash === record.hash && <div className="banner definition-removal">
+          <p>Remove {record.name} from this device's definition catalog? Export its YAML first if needed. Existing VMs and retained instance definitions are kept.</p>
+          <div className="actions-row">
+            <button type="button" disabled={busy} onClick={() => setRemoval(null)}>Cancel removal</button>
+            <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>Confirm removal of {record.name}</button>
+          </div>
+        </div>}
       </article>)}
       <p className="hint">Loading exposes canonical YAML for copying/export. Comments and formatting are normalized. Provisioning and instance history remain separate from this desired configuration.</p>
-    </div></section>
+    </div></section></div>
   </main>;
 }

@@ -3,6 +3,7 @@ mod android_identity;
 #[cfg(target_os = "android")]
 mod android_tls;
 mod control_plane;
+mod device_secret;
 mod local_definitions;
 mod proxmox_direct;
 mod remote_connection;
@@ -73,6 +74,7 @@ pub fn run() {
             local_definitions::validate_local_definition,
             local_definitions::list_local_definitions,
             local_definitions::save_local_definition,
+            local_definitions::remove_local_definition,
             proxmox_direct::provisioning::read_proxmox_creation_resources,
             proxmox_direct::provisioning::plan::read_proxmox_creation_plan,
             proxmox_direct::provisioning::plan::prepare_proxmox_creation,
@@ -85,8 +87,11 @@ pub fn run() {
             proxmox_direct::actions::workflow::pause_proxmox_workflow,
             proxmox_direct::actions::workflow::advance_proxmox_workflow,
             proxmox_direct::actions::deletion::execution::confirm_proxmox_deletion,
+            proxmox_direct::actions::deletion::execution::reconciliation::reconcile_proxmox_deletion,
             proxmox_direct::actions::deletion::execution::read_proxmox_deletion,
             proxmox_direct::actions::deletion::execution::attach_proxmox_deletion_task,
+            proxmox_direct::actions::creation_recovery::prepare_proxmox_creation_cleanup,
+            proxmox_direct::actions::creation_recovery::inspect_proxmox_creation_recovery,
             proxmox_direct::actions::deletion::prepare_proxmox_deletion_review,
             proxmox_direct::actions::environments::list_local_proxmox_environments,
             proxmox_direct::actions::environments::observe_proxmox_environment,
@@ -140,6 +145,7 @@ pub fn run() {
             proxmox_direct::actions::clear_proxmox_history,
             runtime_platform,
             ssh::identity_support,
+            ssh::app_identity_exists,
             ssh::system_identity_support,
             ssh::remember_app_identity,
             ssh::unlock_system_app_identity,

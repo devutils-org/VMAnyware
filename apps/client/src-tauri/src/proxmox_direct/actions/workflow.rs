@@ -33,6 +33,10 @@ pub struct Effects {
     template_vmid: u32,
     storage: String,
     bridge: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    firmware: Option<Box<super::super::provisioning::firmware::Firmware>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vlan_tag: Option<u16>,
     disk_device: String,
     cloud_init_device: String,
     guest_user: String,
@@ -72,6 +76,8 @@ fn effects(op: &Operation) -> Result<Effects, String> {
         template_vmid: creation.source_vmid(),
         storage: creation.storage().into(),
         bridge: creation.bridge().into(),
+        firmware: creation.firmware().cloned().map(Box::new),
+        vlan_tag: creation.vlan_tag(),
         disk_device: creation.disk_device().into(),
         cloud_init_device: creation.cloud_init_device().into(),
         guest_user: creation.guest_user().into(),
@@ -156,6 +162,9 @@ pub struct Workflow {
     message: String,
 }
 impl Workflow {
+    pub(super) fn executing(&self) -> bool {
+        self.phase == WorkflowPhase::Active || self.busy.is_some()
+    }
     pub(super) fn valid(&self, op: &Operation) -> bool {
         op.action == Action::Create
             && uuid::Uuid::parse_str(&self.id).is_ok()

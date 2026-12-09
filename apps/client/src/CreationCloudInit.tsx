@@ -32,7 +32,7 @@ export function CreationCloudInit<T extends CloudInitOperation>({ operation, con
   }, [operation.id, connectionId, step?.id, step?.phase]);
   return <section className="creation-cloud-init stack"><h4>Network and Cloud-Init</h4>
     {(!step || step.phase === "cancelled") && <button type="button" disabled={busy} onClick={() => void run("prepare_proxmox_cloud_init")}>Review network and Cloud-Init</button>}
-    {step && <><p className="hint" style={{ overflowWrap: "anywhere" }}>{step.network}</p><p>Guest user: <strong>{step.guestUser}</strong> · {step.keys.length} public SSH key(s) · {step.phase}</p></>}
+    {step && <><p>The clone keeps its supported network model (VirtIO, e1000 or e1000e), MAC address and firewall flag. The selected access VLAN is applied explicitly; any inherited tag must match. Review the bridge and tag below; guest DHCP and routing still need to work.</p><p className="hint" style={{ overflowWrap: "anywhere" }}>{step.network}</p><p>Guest user: <strong>{step.guestUser}</strong> · {step.keys.length} public SSH key(s) · {step.phase}</p></>}
     {step?.phase === "review" && <>
       <p>DHCP, NoCloud and public SSH keys. Preserve the existing VirtIO MAC and firewall setting, or create a local MAC with firewall enabled when no interface exists. Clear custom Cloud-Init, password, user and DNS overrides; let the image use its default user and DHCP DNS. Disable automatic Cloud-Init package upgrades.</p>
       <details><summary>Reviewed public SSH keys</summary>{step.keys.map(key => <p key={key} style={{ overflowWrap: "anywhere" }}>{key}</p>)}</details>

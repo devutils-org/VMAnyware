@@ -217,7 +217,12 @@ impl AgentManager {
         self.list_application_inner(owner, host, port, username, Some(password))
             .await
     }
-    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios"
+    ))]
     pub async fn list_system_application(
         &self,
         owner: &str,
@@ -236,6 +241,46 @@ impl AgentManager {
         username: &str,
         password: Option<zeroize::Zeroizing<String>>,
     ) -> Result<Selection, String> {
+        let unlock = self
+            .identity
+            .clone()
+            .ok_or("Application SSH identity unavailable".to_string())
+            .map(|store| {
+                move || match password {
+                    Some(password) => store.signing_key(password),
+                    #[cfg(any(
+                        target_os = "linux",
+                        target_os = "android",
+                        target_os = "macos",
+                        target_os = "ios"
+                    ))]
+                    None => store.signing_system(),
+                    #[cfg(not(any(
+                        target_os = "linux",
+                        target_os = "android",
+                        target_os = "macos",
+                        target_os = "ios"
+                    )))]
+                    None => {
+                        Err("System SSH identity storage is unavailable on this platform".into())
+                    }
+                }
+            });
+        self.list_application_with_unlock(owner, host, port, username, unlock)
+            .await
+    }
+    // All app-owned signing sources share the same trust-before-unlock boundary.
+    async fn list_application_with_unlock<F>(
+        &self,
+        owner: &str,
+        host: &str,
+        port: u16,
+        username: &str,
+        unlock: Result<F, String>,
+    ) -> Result<Selection, String>
+    where
+        F: FnOnce() -> Result<PrivateKey, String> + Send + 'static,
+    {
         let (id, active) = self.begin(owner)?;
         let _permit = self
             .permits
@@ -243,10 +288,7 @@ impl AgentManager {
             .map_err(|_| "Too many SSH identity operations")?;
         let endpoint = Endpoint::new(host, port).map_err(|error| error.to_string())?;
         validate_username(username)?;
-        let store = self
-            .identity
-            .clone()
-            .ok_or("Application SSH identity unavailable")?;
+        let unlock = unlock?;
         let key = tokio::time::timeout(LIMIT, async {
             // Complete persisted-trust verification before touching private material.
             let (handle, _shutdown) = self.hosts.connect_trusted(endpoint.clone()).await?;
@@ -259,19 +301,7 @@ impl AgentManager {
             let unlocking = active.clone();
             let key = tokio::task::spawn_blocking(move || {
                 ensure_active(&unlocking)?;
-                match password {
-                    Some(password) => store.signing_key(password),
-                    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
-                    None => store.signing_system(),
-                    #[cfg(not(any(
-                        target_os = "linux",
-                        target_os = "android",
-                        target_os = "macos"
-                    )))]
-                    None => {
-                        Err("System SSH identity storage is unavailable on this platform".into())
-                    }
-                }
+                unlock()
             })
             .await
             .map_err(|_| "Application SSH identity unavailable")??;

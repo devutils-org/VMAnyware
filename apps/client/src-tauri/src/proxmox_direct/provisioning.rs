@@ -23,6 +23,51 @@ pub struct Network {
     pub(super) kind: String,
     #[serde(default, deserialize_with = "super::template_flag")]
     pub(super) active: bool,
+    #[serde(default, deserialize_with = "super::template_flag")]
+    pub(super) bridge_vlan_aware: bool,
+    #[serde(default, skip_serializing)]
+    bridge_vids: Option<String>,
+}
+impl Network {
+    pub(super) fn supports_access_vlan(&self, tag: Option<u16>) -> bool {
+        let Some(tag) = tag else {
+            return true;
+        };
+        if !(1..=4094).contains(&tag) || self.kind != "bridge" || !self.bridge_vlan_aware {
+            return false;
+        }
+        let values = self
+            .bridge_vids
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .unwrap_or("2-4094");
+        if values.len() > 4096 {
+            return false;
+        }
+        let mut matched = false;
+        let mut count = 0;
+        for entry in values.split_ascii_whitespace() {
+            count += 1;
+            if count > 256 {
+                return false;
+            }
+            let number = |value: &str| {
+                value
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|n| (1..=4094).contains(n) && n.to_string() == value)
+            };
+            let range = match entry.split_once('-') {
+                Some((start, end)) => number(start).zip(number(end)),
+                None => number(entry).map(|value| (value, value)),
+            };
+            let Some((start, end)) = range.filter(|(start, end)| start <= end) else {
+                return false;
+            };
+            matched |= (start..=end).contains(&tag);
+        }
+        matched
+    }
 }
 
 #[derive(Serialize)]
@@ -120,6 +165,7 @@ pub async fn read_proxmox_creation_resources(
     state.creation_resources(connection_id, &node).await
 }
 
+pub(crate) mod firmware;
 pub(crate) mod plan;
 #[cfg(test)]
 mod tests;

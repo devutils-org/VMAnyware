@@ -132,11 +132,27 @@ Before conversion, inspect these exact properties:
 - `ide2` is the Cloud-Init drive; the generated volume normally has the basename
   `vm-9000-cloudinit`, possibly with a storage-specific path or extension.
 - Boot order selects `scsi0`; SCSI controller is `virtio-scsi-pci`; serial console
-  is configured; `net0` uses the intended bridge.
+  is configured; `net0` uses the intended bridge. The direct client preserves
+  VirtIO, e1000 or e1000e with a MAC address and optional firewall flag. An inherited
+  single access tag must match the explicit creation choice and be allowed on the
+  selected VLAN-aware Linux bridge. Trunks, rate/MTU/queue options and additional
+  NICs require separate support. This recipe
+  uses VirtIO. Prepare the guest driver and working DHCP for the actual model.
 - Cloud-Init uses `debian`, NoCloud and IPv4 DHCP. `ciupgrade=0` disables the
   Proxmox-requested automatic upgrade; it does not freeze future package repos.
 - No password, personal SSH key, custom Cloud-Init snippet, host passthrough,
   hook script or unintended extra disk is configured.
+
+For the standalone direct client, the documented `serial0: socket` with
+`vga: serial0` is supported; host serial devices and additional serial slots remain
+unsupported. See [direct template compatibility](direct-proxmox.md#debian-virtual-console-compatibility).
+This recipe uses the default SeaBIOS. A separately prepared x86_64 OVMF template
+may use one stored EFI variable volume; it is copied and reviewed separately from
+the primary disk. Prepare and independently verify the image's UEFI boot support;
+pre-enrolled-key metadata does not prove Secure Boot state. See
+[UEFI compatibility](direct-proxmox.md#uefi-variable-disk-compatibility).
+The direct app asks for image/default-user verification in its creation review;
+server catalog examples below describe the earlier control-plane path.
 
 This basic import procedure alone is insufficient for production application
 provisioning. Its readiness executor requires the QEMU guest agent installed and
@@ -144,6 +160,12 @@ enabled inside the image and enabled in the VM configuration. Establish and
 record that preparation before declaring the template application-ready; enabling
 the Proxmox agent option alone does not install the guest service. A Cloud-Init
 disk alone does not prove guest Cloud-Init works.
+
+The direct app now checks an enabled agent option before planning/cloning and
+requires a separate confirmation that the image service is prepared for boot.
+This check does not install or activate anything automatically and is separate
+from the live guest checks after boot. See
+[early native preflight](decisions/0129-early-guest-agent-template-preflight.md).
 
 Confirmed application creation also requires the exact image's default-user
 attestation in the catalog. Inspect the locked default account and absence of

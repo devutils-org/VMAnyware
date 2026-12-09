@@ -211,6 +211,16 @@ impl Operation {
                     | Phase::CloudInitConfigured
                     | Phase::Provisioned
             ) || self.action == Action::Create)
+            && (!matches!(
+                self.phase,
+                Phase::Cloned
+                    | Phase::ResourcesConfigured
+                    | Phase::DiskConfigured
+                    | Phase::CloudInitConfigured
+                    | Phase::Provisioned
+            ) || self.creation.as_ref().is_none_or(|creation| {
+                creation.firmware().is_none() || creation.efi_volume.is_some()
+            }))
             && self.resources.as_ref().is_none_or(|step| {
                 self.creation
                     .as_ref()
@@ -411,7 +421,7 @@ impl Journal {
         let path = directory.join("journal.json");
         let mut saved = match fs::symlink_metadata(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Saved {
-                schema: 4,
+                schema: 10,
                 operations: Vec::new(),
                 environments: Vec::new(),
             },
@@ -432,9 +442,10 @@ impl Journal {
                 serde_json::from_slice::<Saved>(&bytes).map_err(|_| STORAGE)?
             }
         };
-        if !matches!(saved.schema, 1..=4)
+        if !matches!(saved.schema, 1..=10)
             || (saved.schema == 1 && !saved.environments.is_empty())
             || !environments::valid_registry(&saved.environments)
+            || !environments::valid_recreation_sources(&saved)
             || saved.operations.len() > 512
             || saved.operations.iter().any(|op| !op.validate())
         {
@@ -553,13 +564,17 @@ impl Journal {
             }
         }
         environments::capture(&saved.operations, &mut saved.environments)?;
-        saved.schema = 4;
+        saved.schema = 10;
+        let frozen = environments::frozen_operations(&saved)?;
         let value = update(&mut saved)?;
+        environments::preserve_frozen(&saved, &frozen)?;
         if saved.operations.len() > 512 || saved.operations.iter().any(|op| !op.validate()) {
             return Err(STORAGE.into());
         }
         environments::capture(&saved.operations, &mut saved.environments)?;
-        if !environments::valid_registry(&saved.environments) {
+        if !environments::valid_registry(&saved.environments)
+            || !environments::valid_recreation_sources(&saved)
+        {
             return Err(STORAGE.into());
         }
         let bytes = serde_json::to_vec(&saved).map_err(|_| STORAGE)?;
@@ -866,9 +881,10 @@ impl DirectProxmox {
     fn save_review(&self, op: Operation) -> Result<Operation, String> {
         self.journal.access(|saved| {
             if saved.environments.iter().any(|r|r.source.endpoint==op.endpoint && r.source.target.vmid==op.target.vmid && r.deletion_attempt.as_ref().is_some_and(|a|a.blocks())) {return Err("This VM has an unresolved deletion attempt. Read its outcome before another action.".into());}
+            let records=&saved.environments;
             let ops=&mut saved.operations;
             if ops.len()>=512 { return Err("Action history is full. Clear completed history before starting another action.".into()); }
-            if ops.iter().any(|other| other.endpoint==op.endpoint && (other.target==op.target || ((other.action==Action::Create || op.action==Action::Create) && other.target.vmid==op.target.vmid)) && !other.phase.terminal()) {
+            if ops.iter().any(|other| other.endpoint==op.endpoint && (other.target==op.target || ((other.action==Action::Create || op.action==Action::Create) && other.target.vmid==op.target.vmid)) && environments::unfinished(other, records)) {
                 return Err("This machine already has an unfinished action. Read its status before continuing.".into());
             }
             ops.push(op.clone());Ok(op)
@@ -1144,11 +1160,13 @@ impl DirectProxmox {
         if task.node != op.target.node || task.upid != *upid {
             return Err(INVALID.into());
         }
+        let mut cloned_efi_volume = None;
         let (phase, note) = match (task.status.as_str(), task.exitstatus.as_deref()) {
             ("running", None) => (Phase::Running, "Proxmox task is running."),
             ("stopped", Some("OK")) => {
                 if let Some(creation) = &op.creation {
-                    if creation.observe_clone(&provider).await.unwrap_or(false) {
+                    if let Ok(volume) = creation.observe_clone(&provider).await {
+                        cloned_efi_volume = volume;
                         (Phase::Cloned,"Clone task completed; owned target observed stopped. Resources, Cloud-Init, packages and readiness are not complete.")
                     } else {
                         (Phase::Uncertain,"Clone task completed, but an owned stopped target could not be verified. Inspect Proxmox; do not repeat cloning.")
@@ -1198,6 +1216,9 @@ impl DirectProxmox {
                         | Phase::CloudInitConfigured
                 )
             {
+                if phase == Phase::Cloned {
+                    saved.creation.as_mut().ok_or(INVALID)?.efi_volume = cloned_efi_volume;
+                }
                 saved.phase = phase;
                 saved.note = note.into();
             }
@@ -1388,8 +1409,13 @@ impl DirectProxmox {
             return Err("Confirm clearing completed action history.".into());
         }
         let endpoint = self.provider(connection)?.endpoint.to_string();
-        self.journal.edit(|ops| {
-            ops.retain(|op| op.endpoint != endpoint || !op.phase.terminal());
+        self.journal.access(|saved| {
+            let records = &saved.environments;
+            saved.operations.retain(|op| {
+                op.endpoint != endpoint
+                    || (!environments::cleanup_retired(records, op)
+                        && (!op.phase.terminal() || creation_recovery::retain(op)))
+            });
             Ok(())
         })
     }
@@ -1458,3 +1484,5 @@ pub(crate) mod workflow;
 pub(crate) mod environments;
 
 pub(crate) mod deletion;
+
+pub(crate) mod creation_recovery;

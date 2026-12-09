@@ -50,11 +50,30 @@ fn mac_address(value: &str) -> Option<String> {
     }
     Some(value.to_ascii_uppercase())
 }
-pub(super) fn network_parts(value: &str) -> Option<(String, Option<bool>, String)> {
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct NetworkParts {
+    pub(super) mac: String,
+    pub(super) firewall: Option<bool>,
+    pub(super) bridge: String,
+    pub(super) model: &'static str,
+    pub(super) tag: Option<u16>,
+}
+pub(super) fn network_parts(value: &str) -> Option<NetworkParts> {
+    if value.len() > 256 {
+        return None;
+    }
     let mut fields = value.split(',');
-    let mac = mac_address(fields.next()?.strip_prefix("virtio=")?)?;
+    let (model, address) = fields.next()?.split_once('=')?;
+    let model = match model {
+        "virtio" => "virtio",
+        "e1000" => "e1000",
+        "e1000e" => "e1000e",
+        _ => return None,
+    };
+    let mac = mac_address(address)?;
     let mut bridge = None;
     let mut firewall = None;
+    let mut tag = None;
     let mut names = std::collections::HashSet::new();
     for field in fields {
         let (key, value) = field.split_once('=')?;
@@ -72,6 +91,13 @@ pub(super) fn network_parts(value: &str) -> Option<(String, Option<bool>, String
             {
                 bridge = Some(value.into())
             }
+            "tag" => {
+                let parsed = value.parse::<u16>().ok()?;
+                if !(1..=4094).contains(&parsed) || parsed.to_string() != value {
+                    return None;
+                }
+                tag = Some(parsed);
+            }
             "firewall" => {
                 firewall = Some(match value {
                     "0" => false,
@@ -82,7 +108,28 @@ pub(super) fn network_parts(value: &str) -> Option<(String, Option<bool>, String
             _ => return None,
         }
     }
-    Some((mac, firewall, bridge?))
+    Some(NetworkParts {
+        mac,
+        firewall,
+        bridge: bridge?,
+        model,
+        tag,
+    })
+}
+/// Keep the same supported network boundary before clone and before configuration.
+pub(crate) fn supported_primary_network(
+    config: &serde_json::Map<String, Value>,
+    tag: Option<u16>,
+) -> bool {
+    config.get("net0").is_none_or(|value| {
+        value
+            .as_str()
+            .and_then(network_parts)
+            .is_some_and(|network| network.tag.is_none_or(|inherited| Some(inherited) == tag))
+    }) && !config.keys().any(|key| {
+        (key.starts_with("net") && key != "net0")
+            || (key.starts_with("ipconfig") && key != "ipconfig0")
+    })
 }
 fn encode(value: &str) -> String {
     let mut out = String::new();
@@ -100,16 +147,21 @@ impl CloudInitStep {
         &self,
         creation: &super::super::provisioning::plan::CreationReview,
     ) -> bool {
-        let Some((mac, firewall, bridge)) = network_parts(&self.network) else {
+        let Some(network) = network_parts(&self.network) else {
             return false;
         };
         let source_matches = match &self.source_network {
-            Some(source) => {
-                network_parts(source).is_some_and(|(source_mac, source_firewall, _)| {
-                    source_mac == mac && source_firewall == firewall
-                })
+            Some(source) => network_parts(source).is_some_and(|source| {
+                source.mac == network.mac
+                    && source.firewall == network.firewall
+                    && source.model == network.model
+                    && source.tag.is_none_or(|tag| Some(tag) == network.tag)
+            }),
+            None => {
+                network.mac.starts_with("02:")
+                    && network.firewall == Some(true)
+                    && network.model == "virtio"
             }
-            None => mac.starts_with("02:") && firewall == Some(true),
         };
         let keys = vmanyware_definition::Definition::parse(&creation.canonical_yaml)
             .and_then(|definition| definition.normalized_public_keys());
@@ -128,7 +180,8 @@ impl CloudInitStep {
             && self.digest.len() == 40
             && self.digest.bytes().all(|byte| byte.is_ascii_hexdigit())
             && source_matches
-            && bridge == creation.bridge()
+            && network.bridge == creation.bridge()
+            && network.tag == creation.vlan_tag()
             && self.guest_user == creation.guest_user()
             && keys.is_ok_and(|keys| keys == self.keys)
             && (matches!(
@@ -163,16 +216,8 @@ impl Provider {
         let config = self.configured_disk_config(op).await?;
         let creation = op.creation.as_ref().ok_or(INVALID)?;
         let object = config.as_object().ok_or(INVALID)?;
-        if object.keys().any(|key| {
-            ["net", "ipconfig"].iter().any(|prefix| {
-                key.strip_prefix(prefix).is_some_and(|tail| {
-                    !tail.is_empty()
-                        && tail.bytes().all(|byte| byte.is_ascii_digit())
-                        && tail != "0"
-                })
-            })
-        }) {
-            return Err("Additional guest network interfaces require separate review.".into());
+        if !supported_primary_network(object, creation.vlan_tag()) {
+            return Err("Unsupported primary network model/options or additional guest interfaces. Review the stopped clone before configuration.".into());
         }
         let drive = config
             .get(creation.cloud_init_device())
@@ -225,6 +270,7 @@ impl Provider {
                 network.iface == creation.bridge()
                     && network.active
                     && ["bridge", "OVSBridge", "vnet"].contains(&network.kind.as_str())
+                    && network.supports_access_vlan(creation.vlan_tag())
             })
         {
             return Err("The selected guest bridge is unavailable or ambiguous.".into());
@@ -303,10 +349,10 @@ impl DirectProxmox {
                     .ok_or("Unsupported primary network configuration.")
             })
             .transpose()?;
-        let (mac, firewall) = if let Some(source) = &source_network {
-            let (mac, firewall, _) = network_parts(source)
+        let (mac, firewall, model) = if let Some(source) = &source_network {
+            let network = network_parts(source)
                 .ok_or("Review unsupported network model/options before configuration.")?;
-            (mac, firewall)
+            (network.mac, network.firewall, network.model)
         } else {
             let id = uuid::Uuid::new_v4();
             let bytes = id.as_bytes();
@@ -316,13 +362,18 @@ impl DirectProxmox {
                     bytes[0], bytes[1], bytes[2], bytes[3], bytes[4]
                 ),
                 Some(true),
+                "virtio",
             )
         };
         let network = format!(
-            "virtio={mac},bridge={}{}",
+            "{model}={mac},bridge={}{}{}",
             creation.bridge(),
             firewall
                 .map(|value| format!(",firewall={}", u8::from(value)))
+                .unwrap_or_default(),
+            creation
+                .vlan_tag()
+                .map(|tag| format!(",tag={tag}"))
                 .unwrap_or_default()
         );
         let definition = vmanyware_definition::Definition::parse(&creation.canonical_yaml)
@@ -553,21 +604,54 @@ mod tests {
     use super::*;
 
     #[test]
-    fn network_parser_preserves_mac_and_firewall_without_ambiguous_options() {
-        assert_eq!(
-            network_parts("virtio=02:aa:bb:cc:dd:ee,firewall=0,bridge=vmbr0"),
-            Some(("02:AA:BB:CC:DD:EE".into(), Some(false), "vmbr0".into()))
-        );
-        for value in [
+    fn network_parser_preserves_mac_model_firewall_and_single_access_vlan() {
+        for model in ["virtio", "e1000", "e1000e"] {
+            for tag in [None, Some(1), Some(42), Some(4094)] {
+                let suffix = tag.map(|tag| format!(",tag={tag}")).unwrap_or_default();
+                assert_eq!(
+                    network_parts(&format!(
+                        "{model}=02:aa:bb:cc:dd:ee,firewall=0,bridge=vmbr0{suffix}"
+                    )),
+                    Some(NetworkParts {
+                        mac: "02:AA:BB:CC:DD:EE".into(),
+                        firewall: Some(false),
+                        bridge: "vmbr0".into(),
+                        model,
+                        tag
+                    })
+                );
+            }
+            for suffix in [
+                ",e1000=02:00:00:00:00:02",
+                ",model=e1000",
+                ",firewall=0,firewall=1",
+                ",rate=10",
+                ",link_down=1",
+                ",mtu=1500",
+                ",trunks=1;2",
+                ",tag=0",
+                ",tag=4095",
+                ",tag=042",
+                ",tag=-1",
+                ",tag=42,tag=42",
+                ",tag=42,tag=43",
+                ",tag=42 ",
+            ] {
+                assert!(
+                    network_parts(&format!("{model}=02:aa:bb:cc:dd:ee,bridge=vmbr0{suffix}"))
+                        .is_none()
+                );
+            }
+        }
+        for raw in [
             "virtio=01:00:00:00:00:01,bridge=vmbr0",
             "virtio=00:00:00:00:00:00,bridge=vmbr0",
             "virtio=02:00:00:00:00:01,bridge=vmbr0,bridge=vmbr1",
-            "virtio=02:00:00:00:00:01,bridge=vmbr0,tag=42",
-            "e1000=02:00:00:00:00:01,bridge=vmbr0",
             "virtio=02:00:00:00:00:01,bridge=vmbr0,firewall=2",
         ] {
-            assert!(network_parts(value).is_none(), "{value}");
+            assert!(network_parts(raw).is_none());
         }
+        assert!(network_parts(&"x".repeat(257)).is_none());
         assert_eq!(encode("ssh-ed25519 A+/=\n"), "ssh-ed25519%20A%2B%2F%3D%0A");
     }
 }

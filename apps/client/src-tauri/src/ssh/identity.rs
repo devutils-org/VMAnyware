@@ -2,6 +2,9 @@
 #[cfg(any(target_os = "android", all(test, target_os = "linux")))]
 #[path = "identity_android.rs"]
 mod android;
+#[cfg(any(target_os = "ios", test))]
+#[path = "identity_ios.rs"]
+pub(in crate::ssh) mod ios;
 #[cfg(any(target_os = "macos", all(test, target_os = "linux")))]
 #[path = "identity_macos.rs"]
 mod macos;
@@ -51,6 +54,23 @@ impl IdentityStore {
             }
         }
         private_metadata(&self.directory, true)
+    }
+    /// Presence only: never opens/decrypts the key or accesses a system key store.
+    pub fn exists(&self) -> Result<bool, String> {
+        match fs::symlink_metadata(&self.directory) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(_) => return Err(UNAVAILABLE.into()),
+            Ok(_) => self.directory(false)?,
+        }
+        let path = self.directory.join("identity.openssh");
+        match fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(_) => Err(UNAVAILABLE.into()),
+            Ok(_) => {
+                private_metadata(&path, false)?;
+                Ok(true)
+            }
+        }
     }
     pub fn create(&self, password: Zeroizing<String>) -> Result<PublicIdentity, String> {
         let _guard = self.busy.try_lock().map_err(|_| "SSH identity is busy")?;
@@ -178,6 +198,32 @@ mod tests {
     use super::*;
     fn password() -> Zeroizing<String> {
         Zeroizing::new("fixture passphrase only 42".into())
+    }
+    #[test]
+    fn identity_presence_is_metadata_only_and_rejects_unsafe_storage() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("identity");
+        let store = IdentityStore::new(directory.clone());
+        assert!(!store.exists().unwrap());
+        assert!(!directory.exists());
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .unwrap();
+        assert!(!store.exists().unwrap());
+        let path = directory.join("identity.openssh");
+        // Even unreadable/non-key content is only reported as present, never parsed.
+        fs::write(&path, b"not parsed by presence inspection").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(store.exists().unwrap());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(store.exists().is_err());
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(root.path().join("absent"), &path).unwrap();
+        assert!(store.exists().is_err());
+        fs::remove_file(&path).unwrap();
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(store.exists().is_err());
     }
     #[test]
     fn encrypted_identity_reopens_without_exposing_or_replacing_private_key() {

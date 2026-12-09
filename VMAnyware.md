@@ -5,7 +5,9 @@ replaces the mandatory self-hosted control plane with direct native Proxmox API
 access. Preserve the functional and safety requirements below, but migrate them
 as explicit client slices; server-specific implementation text is historical.
 The first direct-client milestone is secure read-only inventory on the iPhone.
-See [direct-client acceptance](docs/direct-proxmox.md) for current scope and gates.
+See [direct-client acceptance](docs/direct-proxmox.md) for implemented scope and
+[standalone readiness](docs/standalone-readiness.md) for the current requirement-by-requirement
+evidence audit, concrete local gaps and outstanding real-device/provider gates.
 
 > **Mission:** Build a native, cross-platform application for reproducible Linux environments hosted on a self-managed Proxmox VE homelab.
 >

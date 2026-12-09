@@ -82,6 +82,16 @@ Never expose Proxmox publicly just to use this application.
 
 ## Offline checks
 
+Task status reads are coalesced per native connection and action. While a read is
+in progress its button is disabled and marked busy; foreground/online/interval
+polling shares the same guard. Success or failure releases it for the next read,
+and late results remain scoped to the original connection/review epoch. These
+read-only retries never confirm or replay a provider mutation. Targeted UI check:
+
+```sh
+VMANYWARE_UI_SCENARIO=task-read-guard node experiments/proxmox-direct-webkit/check.mjs
+```
+
 ```sh
 npm --prefix apps/client run build
 CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo test --locked -p vmanyware-client --lib proxmox_direct::
@@ -95,30 +105,70 @@ refusal and connection invalidation. The macOS WebKit check renders actual React
 at phone/desktop widths with simulated IPC. Neither test establishes real iPhone
 networking, real Proxmox compatibility, or provider write acceptance.
 
+The opt-in [current direct native check](../experiments/proxmox-direct-native/README.md)
+uses actual bundled React/Tauri IPC and generated HTTPS, including TLS/token refusal,
+inventory/refresh, lifecycle confirmation/task tracking, native disconnect invalidation
+and retained reconnect/lost-response recovery, at 390px/1440px on macOS:
+
+```sh
+make check-proxmox-direct-native
+```
+
+This is a distinct integration boundary from simulated IPC; no real Proxmox,
+Keychain or mobile/device runtime is exercised; mutations affect generated fake state only. See
+[ADR 0134](decisions/0134-direct-native-connection-acceptance.md) and
+[ADR 0135](decisions/0135-direct-native-lifecycle-recovery.md).
+
+`make check-proxmox-direct-native-restart` additionally verifies actual GUI process
+exit/relaunch, a surviving generated provider/journal and explicit UI task reads
+without duplicate writes, including a lost accepted response. See
+[ADR 0136](decisions/0136-direct-native-process-restart.md). Automatic foreground
+resume, crash/upgrade recovery and mobile runtime remain separate gates.
+
+`make check-proxmox-direct-native-creation` runs configuration and readiness cases
+at both widths. It verifies current native definition/plan/cancel/clone, CPU/RAM,
+disk, seed regeneration, first start, strict Cloud-Init results, nonempty package
+installation plus separate verification, requested snapshot and final retained
+provisioning observations. An owned generated HTTPS peer supplies all guest/provider
+responses; this does not prove real Debian boot, package-manager behavior, attached
+ISO bytes, SSH or snapshot contents. See
+[ADR 0137](decisions/0137-current-native-clone-configuration.md) and
+[ADR 0138](decisions/0138-current-native-provisioning-readiness.md).
+
+The same target also runs owned native SSH cases after provisioning: real encrypted
+app identity, independent host trust, authentication, local PTY/shell, navigation,
+resize/Ctrl-C/reconnect and changed-key refusal. A fixture-only guard refuses the
+generated non-loopback guest probe; manual endpoint editing connects only to its
+owned SSH server. See [ADR 0139](decisions/0139-current-native-guest-ssh.md).
+
+The same target includes retained-deletion cases: running-target refusal, explicit
+graceful shutdown, exact deletion/preservation consent, task-OK/remaining-volume
+uncertainty, read-only absence recovery and offline definition/retirement survival
+after clearing actions. These use generated provider/storage state; see
+[ADR 0140](decisions/0140-current-native-retained-deletion.md).
+
+The same target covers recreation from the retired definition after action-history
+clearing: fresh selection/review/cancel/consent, a new instance and task, retained
+parent lineage and no clone replay. It ends at a newly observed stopped clone;
+a second recreated guest boot/SSH journey is not claimed. See
+[ADR 0141](decisions/0141-current-native-retained-recreation.md).
+
+For the physical-device handoff, follow [first iPhone test](iphone-first-test.md).
+
 ## Remaining milestones
 
-2026-12-05 evidence: frontend typecheck/build, 7 filtered native HTTPS/session
-tests, strict client lib/test Clippy and the WebKit check at 390px/1440px pass.
-An actual unsigned ARM64 iPhone IPA also builds; its bundle includes the expected
-local-network usage description. This is compilation/packaging evidence, not
-real iPhone direct-Proxmox connectivity or provider compatibility acceptance.
+See the [2026-12-06 standalone readiness audit](standalone-readiness.md) for the
+roadmap requirement mapping and precise evidence limits. Source/local generated
+provider coverage now includes definitions, clone/resources/Cloud-Init, foreground
+workflow, SSH handoff, snapshots/restore, retained deletion/recreation and recovery,
+plus VLAN and stored OVMF variables. These are not real-host acceptance claims.
 
-Direct lifecycle adds 11 passing focused native checks with generated TLS and
-actual POST/GET task flows. React/WebKit lifecycle scenarios also pass at both
-widths, using simulated IPC/visibility; strict lib/test Clippy, permission
-consistency and the unsigned ARM64 iPhone build pass for this slice.
-
-1. Actual iPhone direct HTTPS/token/inventory acceptance on the user's Proxmox.
-2. Actual approved disposable-target lifecycle/task-recovery acceptance; source
-   implementation and offline checks are separate from real-provider evidence.
-3. iOS Keychain credential storage and native SSH terminal acceptance.
-4. Snapshot actions and restore verification on compatible disposable storage.
-5. Local definitions and resumable clone/configuration/provisioning/recreation.
-6. Network/background/app-upgrade and compatibility checks, then signed TestFlight
-   and App Store release preparation. Platform claims must match actual evidence.
-
-Real mutations require a reviewed disposable target and explicit approval. Do not
-reuse the legacy server's idempotency-key assumptions for direct Proxmox requests.
+Outstanding gates are remaining direct native mutation/recovery integration; signed iPhone
+HTTPS/Keychain/terminal/lifecycle; the approved real disposable Proxmox journey
+(including actual restored guest contents); current direct Android artifact/runtime;
+populated app upgrade/data recovery; and accurate privacy/encryption/review metadata,
+signing, beta distribution and release. Earlier service-mode artifacts and unsigned
+IPA builds do not close them. No publication or real mutation is authorized here.
 
 ## Direct guest SSH
 
@@ -130,9 +180,18 @@ management are reused without a VMAnyware service. Switching views preserves the
 Proxmox connection and mounted open terminals. Closing a terminal tab closes that
 native SSH session. Leaving an unfinished connection form cancels its challenge.
 
-On iOS the SSH identity currently requires its manual application passphrase;
-the optional Proxmox-token Keychain backend does not unlock SSH keys. Actual
-signed-iPhone terminal/keyboard, suspend/resume and network acceptance remain open.
+On iOS, the application-generated SSH identity can use its manual passphrase or
+an explicitly saved unlock secret in the device Keychain. In SSH keys, enter the
+passphrase, check Remember this key's passphrase on this device in Identity settings,
+then choose Save passphrase. Uncheck and choose Forget passphrase to remove only
+the saved secret. This explicit action leaves the encrypted private key unchanged.
+The secret is nonsynchronizing and WhenUnlockedThisDeviceOnly; it is separate from
+Proxmox-token entries and scoped to the application directory and public fingerprint.
+No personal private-key import or per-use biometric prompt is provided. SSH host
+verification precedes reading the saved unlock secret for a connection. Keep the
+manual passphrase: migration/backup and recovery are not implemented. Actual
+signed-iPhone Keychain persistence/locked-device, terminal/keyboard, suspend/resume
+and network acceptance remain open. See ADR 0130.
 The offline WebKit navigation check covers access before API login, an unknown
 host's mandatory fingerprint consent, key-management access and return to API
 setup; it does not establish a real SSH connection.
@@ -214,16 +273,24 @@ Saving never creates/changes a VM or installs declared packages.
 Saved names are immutable in this first catalog: change metadata.name to retain
 a new desired configuration. Load a saved definition to view/copy its canonical
 YAML for export; comments/formatting are normalized. The local catalog is separate
-from future instance history and credentials, limited to 64 definitions/5 MiB,
+from retained instance history and credentials, limited to 64 definitions/5 MiB,
 and stored atomically under application data with private Unix permissions.
 Corruption, lock contention and invalid hashes fail closed. Unsaved drafts are
 not retained across navigation. No token, password or private key belongs in YAML.
 See [schema](definitions.md) and [ADR 0104](decisions/0104-shared-local-definitions.md).
+
+Remove a mistaken catalog entry with Remove followed by its named confirmation.
+The native operation matches both name and canonical hash under the catalog lock;
+stale/missing entries or missing consent fail without writing. Other definitions,
+existing VMs and immutable definitions retained in instance history are preserved.
+The current editor text is kept, so export it before navigating away if needed.
+Reopen Create environment to refresh its saved-definition choices after removal.
+See [ADR 0142](decisions/0142-remove-local-definition.md).
 Direct provider preflight, template mapping and provisioning are separate work.
 
 ## Node creation resources
 
-After connecting, Creation resources reads the selected online node's visible
+After connecting, Create environment reads the selected online node's visible
 QEMU templates, storage and network interfaces. Only active enabled stores with
 `images` content are presented as VM disk storage, and only active Linux/OVS
 bridges or SDN virtual networks are presented. Missing active/enabled flags are
@@ -245,7 +312,7 @@ and [network API](https://raw.githubusercontent.com/proxmox/pve-manager/master/P
 
 ## Read-only creation plan
 
-In Creation resources, select a saved definition and explicitly map its image to
+In Create environment, select a saved definition and explicitly map its image to
 a template on the same node. Choose disk storage, network, primary disk slot,
 new VMID and guest username. Check creation plan reloads the immutable definition
 by name/hash and observes the current provider configuration. It does not create
@@ -271,10 +338,10 @@ execution gates and revalidate the plan before any mutation. See
 After checking a plan, explicitly verify the selected image/Cloud-Init and that
 the chosen default guest user has a locked password and no inherited authorized
 keys. Save creation review reobserves the exact plan and retains canonical YAML,
-fingerprint and an application-generated instance identity in Action history.
+fingerprint and an application-generated instance identity in Activity.
 The statements start unchecked; changing plan inputs resets them.
 
-This preparatory review creates no VM. Its own panel or Action history can cancel
+This preparatory review creates no VM. Its own panel or Activity can cancel
 it. It expires after two minutes or an app restart without replay. Unfinished
 reviews exclude the same target VMID across nodes for this Proxmox endpoint.
 Hashes/schema are checked when the private journal is loaded. Completed creation,
@@ -290,8 +357,9 @@ plan and checks the source again, including clone support and supported topology
 It writes a durable dispatch marker before one full-clone request with an instance/
 definition/plan ownership marker. Repeating confirmation cannot clone again.
 
-The initial execution topology is one primary disk plus one Cloud-Init drive.
-Templates with extra disks, EFI/TPM, host passthrough/shared filesystems, hooks,
+The execution topology is one primary disk plus one Cloud-Init drive, with an
+optional supported OVMF EFI variable volume. Templates with extra data disks, TPM,
+host passthrough/shared filesystems, hooks,
 custom arguments, extra NICs or autostart require additional support and are refused.
 No automatic start or cleanup occurs. Follow the known task on screen or in Action
 history; a clone UPID identifies the source template, not the new VMID.
@@ -306,7 +374,7 @@ remain explicit follow-up work. See [ADR 0107](decisions/0107-direct-full-clone.
 ## CPU and memory after cloning
 
 For an owned stopped clone, use Review CPU and memory in the creation panel or
-Action history. The exact retained definition supplies the CPU/memory values.
+Activity. The exact retained definition supplies the CPU/memory values.
 Review one socket, cores/vCPUs, unlimited CPU scheduling and fixed memory without
 ballooning, then separately approve Apply CPU and memory. Unsubmitted reviews can
 be cancelled, expire after two minutes or are cancelled on app restart; the
@@ -317,7 +385,7 @@ changes, persists its marker and sends one digest-guarded config PUT. It then
 checks every setting again by GET. Successful readback records CPU/memory applied,
 not an environment ready to use. It changes no tags, disks, network or credentials.
 
-After a lost/error reply use Read CPU/memory settings; reopening Action history
+After a lost/error reply use Read CPU/memory settings; reopening Activity
 also offers the retained resource controls. Reads never resend the PUT. Matching
 settings resolve the stage even after restart. A mismatch remains uncertain and
 requires manual review; an explicit new-attempt workflow remains open. See
@@ -345,10 +413,38 @@ See [ADR 0109](decisions/0109-direct-primary-disk.md).
 ## Network and Cloud-Init
 
 After disk verification, choose Review network and Cloud-Init in the creation
-panel or Action history. Review the VirtIO MAC/firewall/bridge, retained image
-user and public SSH keys. Existing supported MAC/firewall settings are preserved;
-a missing NIC gets a local unicast MAC with firewall enabled. Extra NICs or
-unsupported options require separate support and are refused.
+panel or Activity. Review the primary NIC model, MAC/firewall/bridge, retained
+image user and public SSH keys. VirtIO, e1000 and e1000e are supported, preserving
+the stopped clone's model, MAC and optional firewall flag. A missing NIC gets a
+VirtIO adapter with a local unicast MAC and firewall enabled. The selected bridge
+is applied explicitly; guest drivers, DHCP and routing still need to work.
+Read-only planning and final clone revalidation refuse unsupported primary NIC
+models/options and extra network/IP configuration slots before cloning. Trunks,
+rate/MTU/queue options and other models need separate support; no options are
+silently discarded. Post-clone review repeats this boundary. See
+[ADR 0131](decisions/0131-preserve-supported-primary-nic-models.md).
+
+Access VLAN tag is optional in the creation form. Leave empty for no tag, or enter
+one integer from 1 to 4094. Tagged mode currently requires an active VLAN-aware
+Linux bridge whose allowed VLAN list includes the tag. Missing/empty allowed lists
+use Proxmox's default 2–4094; VLAN 1 needs an explicit allowed entry. Malformed or
+unbounded lists fail closed. OVS and SDN VNet remain available without an additional
+access tag; their tagged modes require separate capability support.
+
+An inherited template tag must equal the explicit choice. The app refuses to
+silently remove or change it; choose the matching tag or prepare another template.
+A previously untagged clone can receive the chosen access tag. The tag is part of
+the plan hash, saved mapping, workflow effects/approval and exact live NIC readback.
+Changing it invalidates a checked UI plan. Network preparation and confirmation
+recheck bridge capability; no bridge, switch, host routing or firewall rules are
+changed. The guest uses ordinary IPv4 DHCP on its physical interface; the host NIC
+access tag does not create an in-guest VLAN interface. Actual VLAN forwarding, DHCP,
+routing and SSH reachability remain unproven until real acceptance.
+
+Journal schema 9 reads schemas 1–8. Untagged historical mappings/effects omit the
+new optional field, preserving their hashes without inventing VLAN consent.
+Recreation requires a fresh VLAN choice with current resources. See
+[ADR 0132](decisions/0132-direct-access-vlan.md).
 
 Verify the displayed username is the image's default Cloud-Init user, then
 separately approve the settings. The app configures DHCP, NoCloud and normalized
@@ -369,7 +465,7 @@ the VM. See [ADR 0110](decisions/0110-direct-network-cloud-init.md).
 ## Inspect generated Cloud-Init previews
 
 After settings are verified, choose Inspect generated Cloud-Init previews in the
-creation panel or Action history. This performs only GET requests, checking current
+creation panel or Activity. This performs only GET requests, checking current
 ownership/stopped state, resources/disk/settings and unchanged digest around user
 and network dumps. It accepts the supported default-user Cloud-Config shape, exact
 public keys and one MAC-matched DHCP4 interface; unsupported overrides/content fail.
@@ -556,7 +652,7 @@ changing the connection requires **Review remaining provisioning** and new
 consent. Approval is bounded to thirty minutes; each stage keeps its own expiry,
 preflight and one-shot submission rules. Verified steps are preserved.
 
-If a result is uncertain, use the manual recovery details or Action history to
+If a result is uncertain, use the manual recovery details or Activity to
 read a retained task/PID, or explicitly attach an inspected matching task after a
 lost response. Guided execution cannot bypass an unresolved stage. It never
 repeats an uncertain mutation/process or automatically cleans up the VM. Guest
@@ -569,7 +665,7 @@ connection. See [ADR 0119](decisions/0119-direct-foreground-provisioning-workflo
 
 ## Retained environments
 
-**Saved environments** lists completed instances on this device even before
+**Managed environments** lists completed instances on this device even before
 connecting. It includes the original canonical definition, definition/plan hashes,
 endpoint/node/VMID, instance identity and dated provisioning proof. Clearing action
 history keeps this registry. Refresh the saved list after completing a new instance.
@@ -598,7 +694,7 @@ See [ADR 0120](decisions/0120-retained-direct-environment-registry.md).
 
 ## Read-only deletion review
 
-In Saved environments, connect to the matching server and select **Review instance
+In Managed environments, connect to the matching server and select **Review instance
 deletion**. Stop the instance separately first. The review does not change power,
 protection, credentials or VM data. It requires matching retained identity,
 unlocked/unprotected stopped state, no pending settings, complete snapshots,
@@ -624,6 +720,131 @@ and independent absence evidence. See [ADR 0121](decisions/0121-direct-read-only
 [ADR 0122](decisions/0122-direct-deletion-execution-checkpoint.md) adds explicit
 one-shot deletion consent, task recovery and independent absence/preservation
 verification. It supersedes earlier statements that direct DELETE is unavailable.
-The definition remains saved. Execution-specific UI/mobile acceptance and a real
-explicitly approved disposable-target run remain pending; task OK alone never
-proves complete deletion.
+The definition remains saved. Normal/lost-response execution scenarios pass in
+React/WebKit at mobile and desktop widths using simulated IPC; the unsigned ARM64
+iOS app compiles. Signed device runtime and an explicitly approved disposable-target
+run remain pending; task OK alone never proves complete deletion.
+
+### Recreate from a retired environment
+
+After independently verified deletion, connect to the same server and choose
+**Plan a new instance from this definition** in Managed environments. Select current
+resources and a free VMID, check the plan, verify the template/default user again,
+and approve the new creation. The original definition comes from retained immutable
+evidence even when the local definition catalog has changed. Its retired instance
+stays historical; the new review has a new identity and no inherited execution
+consent or address. See [ADR 0123](decisions/0123-recreate-from-retained-definition.md).
+
+### Inspect an incomplete creation
+
+Dispatched incomplete creations remain in Activity when clearing completed
+history, including failed and acknowledged outcomes. Their original definition and
+instance evidence are kept for recovery. Choose **Inspect incomplete creation**
+to read its clone task and, when safe to inspect, the supported owned cleanup scope.
+Missing/running tasks, active guided provisioning and unresolved provisioning
+mutations show blockers. Errors never prove that the target or its disks are gone.
+This view sends no VM mutation and has no cleanup execution control yet. See
+[ADR 0124](decisions/0124-read-only-incomplete-creation-recovery.md).
+
+### Confirm cleanup of an incomplete creation
+
+After a successful recovery inspection, explicitly choose **Freeze creation and
+prepare cleanup**. The app preserves its original definition and incomplete evidence
+and prevents the old provisioning commands from resuming. This does not delete the
+VM. Separately review the exact deletion scope, type the VMID and approve the data
+loss and external-change limitation before deletion. Missing/running tasks,
+unresolved stages and in-flight guest execution requests block preparation.
+
+After restart the original history card loads its existing cleanup state locally.
+Use **Refresh cleanup review** for an expired review, or refresh Managed environments
+to find the retained incomplete source. Lost deletion responses require inspected
+task attachment; no deletion is resent. Independent absence/preservation checks
+retire the instance. Its old operation can then clear from history, while its
+canonical definition remains available for a new-instance plan. Provisioning is
+never claimed for that historical incomplete source. See
+[ADR 0125](decisions/0125-confirmed-incomplete-creation-cleanup.md).
+
+### Verify absence after a failed deletion
+
+If a known deletion task failed, or its cleanup was completed separately, open
+**Verify absence after failed or external cleanup**, explicitly request the read-only
+check and choose **Verify deletion absence**. The app verifies the stopped retained
+task and original VM/volume removal and preservation scope. It sends no mutation.
+Missing tasks require inspected attachment first; remaining volumes, inaccessible
+data or a running worker keep the instance blocked.
+
+A successful check records independent retirement while retaining the observed task
+failure. The original definition then becomes available for a new-instance plan;
+this does not restore deleted disk contents. The history shows the prior phase and
+task outcome separately. Auxiliary metadata cleanup by an external actor is not
+independently audited. See [ADR 0126](decisions/0126-read-only-deletion-absence-reconciliation.md).
+
+### Trace the source of a recreation
+
+New recreation plans and history show the exact retired source instance, node/VMID,
+original operation/definition/plan and deletion reference. This source is included
+in the plan hash and rechecked before cloning. A new review uses new identities and
+fresh template verification; checking a plan again clears its previous attestation.
+Rebuilding declared configuration does not restore deleted disk or snapshot contents.
+Old records without stored lineage keep their original history without invented
+source links. See [ADR 0127](decisions/0127-direct-recreation-source-lineage.md).
+
+### Debian virtual console compatibility
+
+The direct client supports a template with no serial devices or exactly
+`serial0: socket`, including the guide's `vga: serial0` virtual-console setup.
+Host serial paths, additional serial slots and malformed values are rejected during
+plan observation and clone revalidation. Deletion review applies this restriction
+to live and snapshot configuration. No console socket is treated as a disk or opened
+by the app. See [ADR 0128](decisions/0128-documented-virtual-serial-console.md).
+
+The guest agent still needs to be installed/prepared in the image and enabled in
+the VM configuration for native address/readiness checks. Console compatibility
+does not prove that prerequisite or install the service.
+
+### Guest-agent preparation before cloning
+
+Before planning creation, prepare the template with QEMU Guest Agent enabled in
+Proxmox Options and qemu-guest-agent installed/configured to start inside its image.
+The app checks the VM option during planning and again before cloning, and asks for
+separate confirmation of image service preparation. Unsupported/disabled option
+formats fail before a clone is submitted; no setting or package is changed for you.
+Live address, Cloud-Init and package verification still run after boot.
+
+Old historical records without this confirmation remain readable. An old review
+cannot authorize a new clone without fresh preparation confirmation; cancel it
+and prepare a new review. Existing completed proofs and cleanup do not acquire a
+fabricated confirmation. See [ADR 0129](decisions/0129-early-guest-agent-template-preflight.md).
+
+
+### UEFI variable-disk compatibility
+
+Standard x86_64 OVMF templates can include one stored efidisk0. Planning recognizes
+2m/4m variable types, the pre-enrolled-keys flag and the documented Microsoft
+certificate metadata markers, with normalized defaults. Source volume names must
+belong to the selected template; cloned names must belong to the target VM and
+selected storage. Paths, aliases, duplicate/unknown options, extra EFI slots, TPM,
+inconsistent key/type metadata, and oversized variable disks fail closed. OVMF
+without persistent variables and custom firmware require separate support.
+
+The full-clone request copies the auxiliary disk along with the primary disk.
+CPU/memory, primary-disk resize and Cloud-Init updates do not write firmware/key
+settings. The app binds firmware metadata to the plan and guided approval and
+rechecks it on owned clone observations, including final running observations.
+The first verified clone observation retains its exact EFI volume ID; later reads
+require the same ID. Changing/removing the variable volume or its reviewed metadata blocks follow-up
+provisioning. Conversion between supported backing formats is permitted; no
+assumption is made that source/target volume IDs or informational size match.
+
+The primary disk's requested GiB excludes the variable volume. Planning requires
+an additional 16 MiB allowance; storage allocation overhead still remains unproven.
+The existing deletion review enumerates the auxiliary volume from live and saved
+snapshot configuration, requires API-visible ownership and includes it in the
+explicit deletion effects. It is not preserved as installation media or resized.
+
+The UI deliberately labels key/certificate fields as configuration metadata. They
+do not prove variable-store contents, Secure Boot's actual enabled state, trusted
+keys or a working firmware/image boot. No enrollment reset, BIOS switch, guest
+firmware shell command or node-file access is performed. SeaBIOS without an EFI
+disk remains supported. Journal schema 10 accepts 1–9, preserving historical absence
+and hashes without invented firmware evidence. See [ADR 0133](decisions/0133-direct-ovmf-variable-disk.md).

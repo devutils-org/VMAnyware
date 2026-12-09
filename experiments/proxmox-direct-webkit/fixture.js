@@ -1,17 +1,42 @@
 // Only this isolated WebView receives the fake native bridge. Not bundled in the app.
 (() => {
   window.isTauri = true;
+  const terminalScenario = new URLSearchParams(location.search).get("scenario") === "terminal-layout";
+  const groupsScenario = new URLSearchParams(location.search).get("scenario") === "inventory-groups";
+  const keysScenario = new URLSearchParams(location.search).get("scenario") === "keys";
+  const fixtureIdentity = { fingerprint: "SHA256:fixture-identity", publicKey: "ssh-ed25519 fixture-public-key layout-only" };
+  let identityCreates = 0, identityUnlocks = 0, identityRemembers = 0, identityForgets = 0, hostForgets = 0, identitySavedUnlocks = 0;
+  let fixtureHasIdentity = !keysScenario, failIdentityStatus = false, failSavedUnlock = false;
+  let hostFingerprint = "SHA256:fixture";
+  const authScenario = new URLSearchParams(location.search).get("scenario") === "authentication-options";
+  let authHasIdentity = true, authSystem = false, authAgent = false;
+  let terminalReads = 0;
+  const terminalSizes = [];
   let refreshes = 0, disconnects = 0, release;
   const credentialsScenario = new URLSearchParams(location.search).get("scenario") === "credentials";
   const snapshotScenario = new URLSearchParams(location.search).get("scenario") === "snapshot-create";
   const restoreScenario = new URLSearchParams(location.search).get("scenario") === "snapshot-restore";
   let restoreFlow = false;
   let snapshotCreation = false;
+  const efiFirmware = new URLSearchParams(location.search).get("scenario") === "creation-workflow-efi" ? {efiType:"4m",preEnrolledKeys:true,microsoftCertificateMarker:"2023k"} : null;
+  const accessVlan = ["creation-cloud-init-vlan", "creation-workflow-vlan"].includes(new URLSearchParams(location.search).get("scenario")) ? 42 : null;
   const workflowLost = new URLSearchParams(location.search).get("scenario") === "creation-workflow-lost";
-  const workflowScenario = workflowLost || new URLSearchParams(location.search).get("scenario") === "creation-workflow";
+  const workflowScenario = !!efiFirmware || new URLSearchParams(location.search).get("scenario") === "creation-workflow-vlan" || workflowLost || new URLSearchParams(location.search).get("scenario") === "creation-workflow";
   let workflowReviews=0, workflowApprovals=0, workflowAdvances=0, releaseWorkflowStep;
+  const reconciliationScenario = new URLSearchParams(location.search).get("scenario") === "deletion-reconciliation";
+  let reconciliations=0, releaseReconciliation;
+  const cleanupLost = new URLSearchParams(location.search).get("scenario") === "creation-cleanup-lost";
+  const cleanupScenario = reconciliationScenario || cleanupLost || new URLSearchParams(location.search).get("scenario") === "creation-cleanup";
+  const recoveryScenario = cleanupScenario || new URLSearchParams(location.search).get("scenario") === "creation-recovery";
+  let cleanupRecord=null, cleanupFreezes=0;
+  let recoveryReads=0, releaseRecovery;
+  const recreationScenario = new URLSearchParams(location.search).get("scenario") === "recreation";
+  const deletionLost = cleanupLost || new URLSearchParams(location.search).get("scenario") === "deletion-execution-lost";
+  const deletionExecutionScenario = recreationScenario || (!cleanupScenario && deletionLost) || new URLSearchParams(location.search).get("scenario") === "deletion-execution";
+  let deletionDispatches=0, deletionReads=0, deletionAttachments=0, releaseDeletion;
+  const deletionTask=`UPID:pve:00000001:00000002:${Math.floor(Date.now()/1000).toString(16).padStart(8,"0")}:qmdestroy:201:reader@pve!mobile:`;
   const deletionReviewScenario = new URLSearchParams(location.search).get("scenario") === "deletion-review";
-  const environmentsScenario = deletionReviewScenario || new URLSearchParams(location.search).get("scenario") === "environments";
+  const environmentsScenario = deletionExecutionScenario || deletionReviewScenario || new URLSearchParams(location.search).get("scenario") === "environments";
   let deletionReviews=0;
   let environmentReads=0, releaseEnvironmentRead;
   const definitionsScenario = new URLSearchParams(location.search).get("scenario") === "definitions";
@@ -39,7 +64,8 @@
   let regenerationPuts = 0, regenerationReviews = 0;
   const seedScenario = regenerationScenario || new URLSearchParams(location.search).get("scenario") === "creation-cloud-init-seed";
   let seedReads = 0, failSeed = false;
-  const cloudScenario = seedScenario || new URLSearchParams(location.search).get("scenario") === "creation-cloud-init";
+  const cloudModel = new URLSearchParams(location.search).get("scenario") === "creation-cloud-init-e1000" ? "e1000" : new URLSearchParams(location.search).get("scenario") === "creation-cloud-init-e1000e" ? "e1000e" : "virtio";
+  const cloudScenario = !!accessVlan || cloudModel !== "virtio" || seedScenario || new URLSearchParams(location.search).get("scenario") === "creation-cloud-init";
   let cloudPuts = 0, cloudReviews = 0;
   const diskScenario = cloudScenario || new URLSearchParams(location.search).get("scenario") === "creation-primary-disk";
   let resizePuts = 0, diskReviews = 0, diskTaskReads = 0;
@@ -47,12 +73,14 @@
   const cpuMemoryScenario = diskScenario || new URLSearchParams(location.search).get("scenario") === "creation-cpu-memory";
   let resourcePuts = 0, resourceReviews = 0;
   const cloneScenario = cpuMemoryScenario || new URLSearchParams(location.search).get("scenario") === "creation-clone";
-  const planScenario = workflowScenario || cloneScenario || new URLSearchParams(location.search).get("scenario") === "creation-plan";
+  const planScenario = recreationScenario || workflowScenario || cloneScenario || new URLSearchParams(location.search).get("scenario") === "creation-plan";
   const localRecords = planScenario ? [{ name: "kernel-lab", hash: "a".repeat(64) }] : []; let connections = 0;
   const resourcesScenario = new URLSearchParams(location.search).get("scenario") === "creation-resources";
   let failResources = false, deferResources = false, releaseResources;
   let storedToken = null;
-  const actionsScenario = new URLSearchParams(location.search).get("scenario") === "actions";
+  const readGuardScenario = new URLSearchParams(location.search).get("scenario") === "task-read-guard";
+  const actionsScenario = readGuardScenario || new URLSearchParams(location.search).get("scenario") === "actions";
+  let releaseTaskRead;
   // Simulated lifecycle events, like the simulated native bridge; not device acceptance.
   let visibility = "visible", online = true;
   Object.defineProperty(navigator,"onLine",{configurable:true,get:()=>online});
@@ -64,14 +92,61 @@
     { vmid: 201, node: "pve", type: "qemu", name: "Debian test", status: "running", template: false, maxcpu: 2, maxmem: 2147483648 },
     { vmid: 301, node: "pve", type: "lxc", name: "Container test", status: "stopped", template: false, maxcpu: 1, maxmem: 1073741824 },
   ] };
+  if (groupsScenario) {
+    inventory.nodes.push({ node: "other-node", status: "online" });
+    inventory.machines.push({ vmid: 9000, node: "pve", type: "qemu", name: "Debian template", status: "stopped", template: true, maxcpu: 2, maxmem: 2147483648 },
+      { vmid: 9001, node: "other-node", type: "qemu", name: "Other template", status: "stopped", template: true, maxcpu: 2, maxmem: 2147483648 });
+    inventory.machines[0].name = "Debian test with a deliberately long machine name";
+  }
   const retainedRows=environmentsScenario?[{instanceId:"c".repeat(32),operationId:"retained-original-operation",endpoint:inventory.endpoint,target:{node:"pve",vmid:201},name:"kernel-lab",definitionHash:"a".repeat(64),canonicalYaml:"apiVersion: vmanyware.dev/v1\nmetadata:\n  name: kernel-lab\n",planHash:"b".repeat(64),guestUser:"debian",provisioned:{network:{ipv4:"192.0.2.41",interface:"ens18",mac:"02:00:00:00:04:01",observedAt:1700000000},observedAt:1700000001},observation:null}]:[];
   if(environmentsScenario){retainedRows.push({...structuredClone(retainedRows[0]),instanceId:"e".repeat(32),endpoint:"https://other.example:8006/",name:"other-environment"});actionRecord={id:retainedRows[0].operationId,endpoint:inventory.endpoint,target:{...retainedRows[0].target,type:"qemu"},name:"kernel-lab",action:"create",phase:"provisioned",createdAt:1700000000,expiresAt:1700000120,upid:null,note:"Historical provisioning evidence.",provisioned:retainedRows[0].provisioned,creation:{instanceId:"c".repeat(32),planHash:"b".repeat(64)}};}
+  if(recoveryScenario) actionRecord={id:"recovery-original",endpoint:inventory.endpoint,target:{node:"pve",vmid:201,type:"qemu"},name:"kernel-lab",action:"create",phase:"failed",creationConfirmed:true,createdAt:1700000000,expiresAt:1700000120,upid:"original-clone-task",note:"Clone failed; partial effects require inspection.",creation:{instanceId:"c".repeat(32),planHash:"b".repeat(64),canonicalYaml:"apiVersion: vmanyware.dev/v1\nmetadata:\n  name: kernel-lab\n"}};
   window.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+    if(command==="prepare_proxmox_creation_cleanup") {
+      assert(args.connectionId===7&&args.operationId==="recovery-original","Cleanup crossed original source");
+      if(cleanupRecord||!args.confirmed)return structuredClone(cleanupRecord);
+      assert(cleanupScenario&&args.confirmed===true&&recoveryReads===1,"Cleanup bypassed separate freeze decision");cleanupFreezes++;
+      const report=await window.__TAURI_INTERNALS__.invoke("inspect_proxmox_creation_recovery",{connectionId:7,operationId:"recovery-original"});
+      cleanupRecord={origin:"incomplete_cleanup",operationId:actionRecord.id,instanceId:actionRecord.creation.instanceId,endpoint:inventory.endpoint,target:actionRecord.target,name:actionRecord.name,definitionHash:"a".repeat(64),canonicalYaml:actionRecord.creation.canonicalYaml,planHash:"b".repeat(64),guestUser:"debian",provisioned:null,observation:null,deletion:report.review,deletionAttempt:null};retainedRows.push(cleanupRecord);return structuredClone(cleanupRecord);
+    }
+    if(command==="inspect_proxmox_creation_recovery") {
+      assert(args.connectionId===7&&args.operationId==="recovery-original","Recovery inspection crossed server/operation scope");recoveryReads++;
+      if(recoveryReads===2&&!cleanupScenario)throw new Error("Identity or volume ownership changed during inspection.");
+      const report={operationId:actionRecord.id,instanceId:actionRecord.creation.instanceId,target:actionRecord.target,observedAt:1700000040,blockers:recoveryReads===3?["Clone task is still unresolved; never resend creation."]:[],review:recoveryReads===3?null:{id:"recovery-review",instanceId:actionRecord.creation.instanceId,endpoint:inventory.endpoint,target:actionRecord.target,observedAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+120,executionEnabled:false,scope:{configDigest:"a".repeat(40),fingerprint:"f".repeat(64),volumes:[{volume:"local-lvm:vm-201-disk-0",references:["live:scsi0"],ownerVerified:true,effect:"delete_owned_volume"}],snapshots:[],preservedMedia:["local:iso/debian.iso"],preservedOwnedVolumes:[],management:{haManaged:false,replicationJobs:[]},effects:{version:1,purgeJobs:false,destroyUnreferencedDisks:false,retainDefinition:true,retainHistory:true}}}};
+      if(recoveryReads===4)return new Promise(resolve=>{releaseRecovery=()=>resolve(report);});return report;
+    }
     if (command === "list_local_proxmox_environments") return structuredClone(retainedRows);
     if(command==="prepare_proxmox_deletion_review") {
       assert(args.connectionId===7&&args.instanceId==="c".repeat(32),"Deletion review crossed retained scope");deletionReviews++;retainedRows[0].deletion=null;
       if(deletionReviews===2)throw new Error("Target changed during read-only deletion review.");
       retainedRows[0].deletion={id:`deletion-review-${deletionReviews}`,instanceId:"c".repeat(32),endpoint:inventory.endpoint,target:retainedRows[0].target,observedAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+120,executionEnabled:false,scope:{configDigest:"a".repeat(40),fingerprint:"f".repeat(64),volumes:[{volume:"local-lvm:vm-201-disk-0",references:["live:scsi0"],ownerVerified:true,effect:"delete_owned_volume"},{volume:"local-lvm:vm-201-fleece",references:["live:special/fleecing"],ownerVerified:true,effect:"fleecing_cleanup"}],snapshots:["before-work"],preservedMedia:["local:iso/debian.iso"],preservedOwnedVolumes:["local-lvm:vm-201-orphan"],management:{haManaged:false,replicationJobs:[]},effects:{version:1,purgeJobs:false,destroyUnreferencedDisks:false,retainDefinition:true,retainHistory:true}}};return structuredClone(retainedRows[0]);
+    }
+    if(command==="reconcile_proxmox_deletion") {
+      assert(reconciliationScenario&&args.connectionId===7&&args.instanceId==="c".repeat(32)&&args.attemptId==="delete-attempt"&&args.confirmed===true,"Reconciliation lost attempt scope or explicit request");reconciliations++;
+      if(reconciliations===1)throw new Error("A reviewed volume remains; absence is unverified.");
+      assert(reconciliations===2,"Repeated pending reconciliation");
+      return new Promise(resolve=>{releaseReconciliation=()=>{const row=retainedRows[0],at=Math.floor(Date.now()/1000);row.deletionAttempt={...row.deletionAttempt,phase:"deleted",retiredAt:at,reconciliation:{observedAt:at,priorPhase:"failed",taskOutcome:"failed",confirmed:true},note:"Retired by independent absence and preservation checks. Original deletion task failed; no mutation resent."};resolve(structuredClone(row));};});
+    }
+    if (["confirm_proxmox_deletion", "read_proxmox_deletion", "attach_proxmox_deletion_task"].includes(command)) {
+      assert(args.connectionId===7&&args.instanceId==="c".repeat(32),"Deletion execution crossed server/instance scope");
+      const row=retainedRows[0];
+      if(command==="confirm_proxmox_deletion") {
+        assert(!deletionDispatches&&args.consent.reviewId===row.deletion.id&&args.consent.typedVmid===201&&args.consent.confirmed&&args.consent.dataLossAccepted&&args.consent.externalRaceAccepted,"Deletion repeated or bypassed exact consent");
+        deletionDispatches++;
+        row.deletionAttempt={id:"delete-attempt",review:structuredClone(row.deletion),phase:deletionLost?"uncertain":"running",submittedAt:Math.floor(Date.now()/1000),upid:deletionLost?null:deletionTask,retiredAt:null,note:deletionLost?"Deletion reply lost; never resend.":"Deletion task running; absence unverified."};
+        return new Promise(resolve=>{releaseDeletion=()=>resolve(structuredClone(row));});
+      }
+      if(command==="attach_proxmox_deletion_task") {
+        assert(args.attemptId==="delete-attempt"&&args.confirmed&&args.upid===deletionTask,"Deletion attachment skipped task scope/consent");deletionAttachments++;row.deletionAttempt.upid=deletionTask;row.deletionAttempt.phase="running";
+      } else {
+        assert(row.deletionAttempt.upid===deletionTask,"Read cannot infer a missing task");deletionReads++;
+        row.deletionAttempt.phase=deletionReads===1?"uncertain":"deleted";
+        row.deletionAttempt.note=deletionReads===1?"Task OK but independent volume absence is unverified.":"Independent VM/volume absence and preservation verified.";
+        row.deletionAttempt.retiredAt=deletionReads>1?Math.floor(Date.now()/1000):null;
+        if(reconciliationScenario){row.deletionAttempt.phase="failed";row.deletionAttempt.retiredAt=null;row.deletionAttempt.note="Original deletion task failed. Inspect partial effects.";}
+      }
+      if(row.deletionAttempt.phase==="deleted") row.recreation={definitionName:row.name,definitionHash:row.definitionHash,node:"pve",templateVmid:101,targetVmid:201,storage:"local-lvm",bridge:"vmbr0",diskDevice:"scsi0",guestUser:"debian"};
+      return structuredClone(row);
     }
     if(command==="observe_proxmox_environment") {
       assert(args.connectionId===7&&args.instanceId==="c".repeat(32),"Environment observation crossed connection/instance scope");environmentReads++;
@@ -82,30 +157,46 @@
     if(command==="prepare_proxmox_environment_ssh") {assert(args.connectionId===7&&args.instanceId==="c".repeat(32),"Retained SSH lost scope");guestSshPreparations++;return {target:{host:"192.0.2.55",port:22,username:"debian",label:"kernel-lab · pve / 201"}};}
 
     if (command === "identity_support") return true;
-    if (command === "system_identity_support") return false;
+    if (command === "app_identity_exists") { if (failIdentityStatus) throw "Status unavailable"; return authScenario ? authHasIdentity : fixtureHasIdentity; }
+    if (command === "system_identity_support") return keysScenario || (authScenario && authSystem);
+    if (command === "ssh_agent_support") return authScenario && authAgent;
+    if (keysScenario && ["create_app_identity", "unlock_app_identity", "remember_app_identity"].includes(command)) {
+      assert(args.passphrase === "isolated-fixture-passphrase", "Identity received wrong passphrase");
+      if (command === "create_app_identity") { assert(!fixtureHasIdentity, "Existing key was overwritten"); identityCreates++; fixtureHasIdentity = true; }
+      if (command === "unlock_app_identity") identityUnlocks++;
+      if (command === "remember_app_identity") { assert(args.confirmed === true, "Remember skipped consent"); identityRemembers++; }
+      return fixtureIdentity;
+    }
+    if (keysScenario && command === "forget_app_identity") { assert(args.confirmed === true, "Forget skipped consent"); identityForgets++; return; }
+    if (keysScenario && command === "unlock_system_app_identity") { identitySavedUnlocks++; if (failSavedUnlock) throw "Saved secret unavailable"; return fixtureIdentity; }
+    if (keysScenario && command === "forget_ssh_host") { assert(args.fingerprint === "SHA256:fixture", "Host forget lost exact fingerprint"); hostForgets++; return; }
     if (command === "read_proxmox_creation_resources") {
       assert(args.connectionId === 7 && args.node === "pve", "Creation resources lost node/connection scope");
       if (failResources) throw "Fixture creation resource permission denied";
-      const resources = { connectionId: 7, node: "pve", templates: [{ vmid: 101, name: "Debian source", status: "stopped" }], storages: [{ storage: "local-lvm", avail: planScenario ? 107374182400 : 10737418240 }], networks: [{ iface: "vmbr0", type: "bridge" }] };
+      const resources = { connectionId: 7, node: "pve", templates: [{ vmid: 101, name: "Debian source", status: "stopped" }], storages: [{ storage: "local-lvm", avail: planScenario ? 107374182400 : 10737418240 }], networks: [{ iface: "vmbr0", type: "bridge", bridge_vlan_aware: !!accessVlan }] };
       if (deferResources) return new Promise(resolve => { releaseResources = () => resolve(resources); });
       return resources;
     }
     if (command === "read_proxmox_creation_plan") {
+      if(recreationScenario)assert(args.retainedInstanceId==="c".repeat(32),"Recreation plan lost retained source");
       assert(args.connectionId === 7 && args.request.node === "pve" && args.request.definitionName === "kernel-lab" && args.request.definitionHash === "a".repeat(64), "Plan lost definition/connection binding");
       assert(args.request.templateVmid === 101 && args.request.storage === "local-lvm" && args.request.bridge === "vmbr0" && args.request.diskDevice === "scsi0" && args.request.guestUser === "debian", "Plan lost explicit mapping");
+      assert((args.request.vlanTag ?? null) === accessVlan, "Plan lost explicit VLAN selection");
       if (args.request.targetVmid !== 201) throw "Proxmox did not confirm the requested VMID as free.";
-      return { planHash: "b".repeat(64), inputs: { image: "debian-13", request: args.request, resources: { cpu: 4, memoryMiB: 8192, diskGiB: 40 }, sourceDiskBytes: 4294967296, cloudInitDrive: "ide2" }, unverified: ["Image software and default-user security", "Execution permissions and guest readiness"] };
+      return { planHash: (recreationScenario?"f":"b").repeat(64), inputs: { ...(recreationScenario?{recreationSource:{instanceId:"c".repeat(32),operationId:"retained-original-operation",target:{node:"pve",vmid:201},definitionHash:"a".repeat(64),planHash:"b".repeat(64),deletionAttemptId:"delete-attempt",retiredAt:retainedRows[0].deletionAttempt.retiredAt,origin:"provisioned"}}:{}), image: "debian-13", ...(efiFirmware ? {firmware:efiFirmware}:{}), request: args.request, resources: { cpu: 4, memoryMiB: 8192, diskGiB: 40 }, sourceDiskBytes: 4294967296, cloudInitDrive: "ide2" }, unverified: ["Image software and default-user security", "Execution permissions and guest readiness"] };
     }
     if (command === "prepare_proxmox_creation") {
-      assert(args.planHash === "b".repeat(64) && args.request.targetVmid === 201, "Creation review lost checked plan");
-      assert(args.attestation.imageVerified && args.attestation.defaultUserPasswordLocked && args.attestation.defaultUserNoAuthorizedKeys, "Missing explicit template attestation");
+      if(recreationScenario)assert(args.retainedInstanceId==="c".repeat(32),"Recreation review lost retained source");
+      assert(args.planHash === (recreationScenario?"f":"b").repeat(64) && args.request.targetVmid === 201, "Creation review lost checked plan");
+      assert(args.attestation.imageVerified && args.attestation.defaultUserPasswordLocked && args.attestation.defaultUserNoAuthorizedKeys && args.attestation.guestAgentPrepared, "Missing explicit template attestation");
       actionRecord = { id: "creation-review-fixture", endpoint: inventory.endpoint, name: "kernel-lab", target: { node: "pve", vmid: 201, type: "qemu" }, action: "create", phase: "review", createdAt: Math.floor(Date.now()/1000), expiresAt: Math.floor(Date.now()/1000)+120, upid: null, note: "Creation review saved. No clone submitted.", creation: { instanceId: "c".repeat(32), planHash: args.planHash } };
+      if(recreationScenario){actionRecord.creation.instanceId="d".repeat(32);actionRecord.creation.inputs={request:args.request,recreationSource:{instanceId:"c".repeat(32),operationId:"retained-original-operation",target:{node:"pve",vmid:201},definitionHash:"a".repeat(64),planHash:"b".repeat(64),deletionAttemptId:"delete-attempt",retiredAt:retainedRows[0].deletionAttempt.retiredAt,origin:"provisioned"}};}
       return { ...actionRecord };
     }
     if(command==="prepare_proxmox_workflow") {
       assert(args.operationId===actionRecord.id,"Workflow review lost operation");
       if(actionRecord.workflow?.phase==="blocked")throw new Error("Resolve uncertain stage before approving remaining execution.");
-      actionRecord.workflow={id:`workflow-${++workflowReviews}`,phase:"review",effectsHash:"d".repeat(64),reviewExpiresAt:Math.floor(Date.now()/1000)+120,runDeadline:null,busy:null,step:workflowAdvances?"read_clone":"clone",message:"Review this complete target and its effects.",effects:{endpoint:inventory.endpoint,target:actionRecord.target,instanceId:actionRecord.creation.instanceId,definitionName:"kernel-lab",definitionHash:"a".repeat(64),planHash:"b".repeat(64),templateVmid:101,storage:"local-lvm",bridge:"vmbr0",diskDevice:"scsi0",cloudInitDevice:"ide2",guestUser:"debian",cpu:4,memoryMiB:8192,diskGiB:40,publicKeys:["ssh-ed25519 fixture-public-key"],packages:["git","htop"],snapshotName:"vma-"+"c".repeat(32),maxCloudInitChecks:30}};return structuredClone(actionRecord);
+      actionRecord.workflow={id:`workflow-${++workflowReviews}`,phase:"review",effectsHash:"d".repeat(64),reviewExpiresAt:Math.floor(Date.now()/1000)+120,runDeadline:null,busy:null,step:workflowAdvances?"read_clone":"clone",message:"Review this complete target and its effects.",effects:{endpoint:inventory.endpoint,target:actionRecord.target,instanceId:actionRecord.creation.instanceId,definitionName:"kernel-lab",definitionHash:"a".repeat(64),planHash:"b".repeat(64),templateVmid:101,...(efiFirmware?{firmware:efiFirmware}:{}),storage:"local-lvm",bridge:"vmbr0",...(accessVlan?{vlanTag:accessVlan}:{}),diskDevice:"scsi0",cloudInitDevice:"ide2",guestUser:"debian",cpu:4,memoryMiB:8192,diskGiB:40,publicKeys:["ssh-ed25519 fixture-public-key"],packages:["git","htop"],snapshotName:"vma-"+"c".repeat(32),maxCloudInitChecks:30}};return structuredClone(actionRecord);
     }
     if(command==="approve_proxmox_workflow") {
       assert(args.confirmed&&args.defaultUserConfirmed&&args.workflowId===actionRecord.workflow.id&&args.effectsHash===actionRecord.workflow.effectsHash,"Workflow skipped exact consent/default user/effects hash");
@@ -183,7 +274,7 @@
     }
     if (command === "prepare_proxmox_cloud_init") {
       assert(actionRecord.phase === "disk_configured" && args.operationId === actionRecord.id, "Cloud-Init review lost disk-configured target");
-      actionRecord.cloudInit = { id: `cloud-review-${++cloudReviews}`, phase: "review", network: "virtio=02:00:00:00:04:01,bridge=vmbr0,firewall=1", guestUser: "debian", keys: ["ssh-ed25519 " + "A".repeat(68)], expiresAt: Math.floor(Date.now()/1000)+120 }; return { ...actionRecord };
+      actionRecord.cloudInit = { id: `cloud-review-${++cloudReviews}`, phase: "review", network: `${cloudModel}=02:00:00:00:04:01,bridge=vmbr0,firewall=1${accessVlan ? `,tag=${accessVlan}` : ""}`, guestUser: "debian", keys: ["ssh-ed25519 " + "A".repeat(68)], expiresAt: Math.floor(Date.now()/1000)+120 }; return { ...actionRecord };
     }
     if (command === "cancel_proxmox_cloud_init") { assert(args.stepId === actionRecord.cloudInit.id && actionRecord.cloudInit.phase === "review", "Cloud cancellation changed submitted stage"); actionRecord.cloudInit = { ...actionRecord.cloudInit, phase: "cancelled" }; return { ...actionRecord }; }
     if (command === "confirm_proxmox_cloud_init") { assert(args.confirmed && args.defaultUserConfirmed && args.stepId === actionRecord.cloudInit.id, "Cloud update skipped both consents"); cloudPuts++; actionRecord.cloudInit = { ...actionRecord.cloudInit, phase: "uncertain" }; return { ...actionRecord }; }
@@ -201,15 +292,28 @@
       if (failSnapshots) throw "Fixture snapshot permission denied";
       return [{ name: "before-work", description: "Saved work", createdAt: 1700000000, includesRam: false, parent: null, providerState: "prepare" }];
     }
-    if (command === "list_ssh_hosts") return [];
-    if (command === "inspect_ssh_host") return { host: args.host, port: args.port, algorithm: "ssh-ed25519", fingerprint: "SHA256:fixture", status: "unknown", previousFingerprint: null, challengeId: "fixture-challenge", expiresInSeconds: 120 };
+    if (command === "list_ssh_hosts") return keysScenario && !hostForgets ? [{ host: "192.0.2.10", port: 22, algorithm: "ssh-ed25519", fingerprint: hostFingerprint }] : [];
+    if (command === "inspect_ssh_host") return { host: args.host, port: args.port, algorithm: "ssh-ed25519", fingerprint: "SHA256:fixture", status: terminalScenario || authScenario ? "trusted" : "unknown", previousFingerprint: null, challengeId: terminalScenario || authScenario ? null : "fixture-challenge", expiresInSeconds: 120 };
+    if (terminalScenario && command === "list_app_ssh_identity") return { id: "layout-selection", host: args.host, port: args.port, username: args.username, identities: [{ algorithm: "ssh-ed25519", fingerprint: "SHA256:fixture-user" }] };
+    if (terminalScenario && command === "start_ssh_session") return { id: "layout-session" };
+    if (terminalScenario && command === "read_ssh_session") {
+      if (terminalReads++ === 0) return { type: "data", bytes: [...new TextEncoder().encode("Linux fixture-host\r\n" + "Terminal fixture line\r\n".repeat(32) + "fixture@host ~ $ ")] };
+      return new Promise(() => {});
+    }
+    if (terminalScenario && command === "resize_ssh_session") { terminalSizes.push(args); return; }
+    if (terminalScenario && ["write_ssh_session", "close_ssh_session", "cancel_ssh_authentication"].includes(command)) return;
     if (command === "cancel_ssh_host") return;
     if (command === "proxmox_token_store_support") return credentialsScenario;
     if (command === "forget_proxmox_token") {
       assert(args.confirmed === true && args.tokenId === "reader@pve!mobile", "Missing scoped forget consent");
       storedToken = null; return;
     }
-    if (command === "list_local_definitions") return [...localRecords];
+    if (command === "remove_local_definition") {
+      assert(args.confirmed === true && args.name === "kernel-lab" && args.hash === "a".repeat(64), "Removal lost reviewed definition/consent");
+      assert(localRecords.length === 1, "Removal was replayed");
+      localRecords.splice(0, 1); return null;
+    }
+    if (command === "list_local_definitions") { assert(!recreationScenario,"Recreation depended on mutable local catalog"); return [...localRecords]; }
     if (command === "validate_local_definition" || command === "save_local_definition") {
       if (!args.yaml.includes("apiVersion: vmanyware.dev/v1")) throw "yaml: Invalid schema, unknown field or unsupported version.";
       const record = { name: "kernel-lab", yaml: args.yaml.trim()+"\n", hash: "a".repeat(64), revision: 1, createdAt: 1700000000 };
@@ -263,6 +367,19 @@
       return { ...actionRecord };
     }
     if (command === "read_proxmox_action") {
+      if (readGuardScenario) {
+        assert(args.connectionId===7 && args.operationId===actionRecord.id,"Task read crossed connection/action scope");
+        taskReads++;
+        assert(!releaseTaskRead,"Overlapping task reads reached IPC");
+        return new Promise((resolve,reject)=>{
+          releaseTaskRead=(phase)=>{
+            releaseTaskRead=null;
+            if(phase==="error") { reject(new Error("Owned task status unavailable; retry the read.")); return; }
+            actionRecord={...actionRecord,phase,note:phase==="succeeded"?"Expected power state observed.":"Task still running."};
+            resolve(structuredClone(actionRecord));
+          };
+        });
+      }
       if(actionRecord.postSnapshot) {
         if(actionRecord.postSnapshot.upid&&++postSnapshotReads>=2)actionRecord.postSnapshot={...actionRecord.postSnapshot,phase:"verified"};return {...actionRecord};
       }
@@ -297,7 +414,7 @@
       return { ...actionRecord };
     }
     if (command === "clear_proxmox_history") {
-      assert(args.confirmed === true, "Missing history-clear consent"); actionRecord = null; return;
+      assert(args.confirmed === true, "Missing history-clear consent"); if(!recoveryScenario||cleanupRecord?.deletionAttempt?.phase==="deleted") actionRecord = null; return;
     }
     if (command === "acknowledge_proxmox_action") {
       assert(args.confirmed === true && args.operationId === actionRecord.id, "Unknown outcome not explicitly reviewed");
@@ -307,7 +424,7 @@
     if (command === "cancel_proxmox_action") { actionRecord.phase = "cancelled"; return { ...actionRecord }; }
     throw new Error(`Unexpected command: ${command}`);
   } };
-  window.__vmanywareUiDiagnostic = () => JSON.stringify({ step: window.__vmanywareUiStep, probe: actionRecord?.firstStart?.cloudProbe?.phase, rendered: document.querySelector(".saved-creation-review .creation-cloud-probe")?.textContent, visibility: document.visibilityState });
+  window.__vmanywareUiDiagnostic = () => JSON.stringify({ step: window.__vmanywareUiStep, probe: actionRecord?.firstStart?.cloudProbe?.phase, rendered: document.querySelector(".saved-creation-review .creation-cloud-probe")?.textContent, visibility: document.visibilityState, ...(terminalScenario ? { terminalSize: terminalSizes.at(-1), renderedRows: document.querySelector(".xterm-rows")?.children.length, terminalBox: document.querySelector(".ssh-terminal")?.getBoundingClientRect().toJSON(), screenBox: document.querySelector(".xterm-screen")?.getBoundingClientRect().toJSON() } : {}) });
   function assert(value, message) { if (!value) throw new Error(message); }
   const pause = () => new Promise(resolve => setTimeout(resolve, 25));
   async function wait(predicate, label) {
@@ -352,25 +469,156 @@
   }
   function layout() {
     assert(document.documentElement.scrollWidth <= innerWidth + 1, "Horizontal overflow");
+    const navigation = document.querySelector(".direct-navigation");
+    if (navigation && getComputedStyle(navigation).display === "grid") {
+      const bounds = [...navigation.querySelectorAll("button")].map(button => button.getBoundingClientRect());
+      assert(bounds.every(box => Math.abs(box.height - bounds[0].height) < 1
+        && Math.abs(box.width - bounds[0].width) < 1 && Math.abs(box.top - bounds[0].top) < 1),
+      `Mobile navigation targets differ: ${JSON.stringify(bounds.map(({ width, height, top }) => ({ width, height, top })))}`);
+    }
     for (const element of document.querySelectorAll("button:not(.link)")) {
       if (element.getClientRects().length) assert(element.getBoundingClientRect().height >= 44, "Button target smaller than 44px");
     }
+  }
+  async function capture(name) {
+    if (!window.__vmanywareCaptureEnabled) return;
+    await new Promise(resolve => {
+      window.__vmanywareCaptureDone = resolve;
+      window.webkit.messageHandlers.result.postMessage({ capture: name });
+    });
+    delete window.__vmanywareCaptureDone;
   }
   window.addEventListener("load", async () => {
     try {
       await wait(() => document.getElementById("pve-url"), "connection form");
       layout();
+      await capture("connection");
       if(environmentsScenario){await wait(()=>document.querySelector(".direct-environments")?.textContent.includes("kernel-lab"),"offline retained environment");const rows=document.querySelectorAll(".direct-environments article");assert(rows.length===2&&[...rows[0].querySelectorAll("button")].every(button=>button.disabled)&&connections===0,"Offline registry required provider or allowed remote action");rows[0].querySelector("details").open=true;assert(rows[0].textContent.includes("192.0.2.41")&&rows[0].textContent.includes("apiVersion: vmanyware.dev/v1"),"Offline registry lost definition/proof");layout();}
       button("SSH sessions"); await wait(() => document.getElementById("direct-ssh-host"), "standalone SSH form");
+      if (authScenario) {
+        async function inspect() {
+          input("direct-ssh-host", "192.0.2.10"); await pause(); button("Connect");
+          await wait(() => document.querySelector(".identity-card") && !document.querySelector('.identity-card [role="status"]'), "authentication choices loaded");
+        }
+        async function reopen() {
+          button("Machines"); await wait(() => !document.getElementById("direct-ssh-host"), "left SSH form");
+          button("SSH sessions"); await wait(() => document.getElementById("direct-ssh-host"), "reopened SSH form");
+          await inspect();
+        }
+        const options = () => [...document.querySelectorAll('select[aria-label="Identity source"] option')].map(option => option.value);
+        await inspect(); assert(options().join() === "application", "Unsupported or unsaved SSH source shown");
+        authSystem = true; authAgent = true; await reopen();
+        assert(options().join() === "application,agent", "Unsaved system key store source offered");
+        localStorage.setItem("vmanyware.identity.systemRemembered", "1"); await reopen();
+        assert(options().join() === "application,system,agent", "Supported saved SSH source missing");
+        authHasIdentity = false; authAgent = false; await reopen();
+        assert(options().length === 0 && !document.getElementById("direct-ssh-passphrase") && document.querySelector(".identity-card").textContent.includes("Create this device"), "Missing key shows unexecutable authentication form");
+        assert(confirmations === 0, "Capability inspection caused provider action"); layout();
+        window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Authentication options ${innerWidth}px: platform support, saved-secret hint and missing application key gate choices without authentication.` }); return;
+      }
+      if (terminalScenario) {
+        input("direct-ssh-host", "192.0.2.10"); await pause(); button("Connect");
+        await wait(() => document.getElementById("direct-ssh-passphrase"), "application identity unlock");
+        input("direct-ssh-passphrase", "isolated-fixture-passphrase"); await pause(); button("Open terminal as debian");
+        await wait(() => document.querySelector(".xterm-rows")?.textContent.includes("fixture@host") && terminalSizes.length, "fitted terminal output");
+        const terminal = document.querySelector(".ssh-terminal");
+        const fitted = () => {
+          const screen = terminal.querySelector(".xterm-screen").getBoundingClientRect();
+          const rows = terminal.querySelector(".xterm-rows").children.length;
+          return screen.height <= terminal.clientHeight - 16 + 1 && screen.width <= terminal.clientWidth - 16 + 1
+            && terminalSizes.at(-1)?.rows === rows;
+        };
+        await wait(fitted, "initial renderer and native PTY size agreement");
+        terminal.scrollIntoView({ block: "center" }); await pause();
+        await capture("terminal-normal-before");
+        const box = terminal.getBoundingClientRect(), panel = terminal.closest(".sessions").getBoundingClientRect();
+        assert(box.height >= 240 && box.bottom <= panel.bottom + 1, `Terminal clipped by session card: ${JSON.stringify({ terminalHeight: box.height, terminalBottom: box.bottom, cardBottom: panel.bottom })}`);
+        const rows = document.querySelector(".xterm-rows").children.length;
+        assert(rows >= 12, `Terminal too small: ${rows} rows`);
+        button("Machines");
+        [...document.querySelectorAll(".direct-navigation button")].find(button => button.textContent.startsWith("SSH sessions")).click();
+        await pause();
+        assert(document.querySelector(".ssh-terminal") === terminal, "Navigation replaced terminal session");
+        const full = () => document.querySelector('button[aria-label="Full window"]');
+        full().click(); await wait(() => document.querySelector(".focus-mode"), "full-window terminal");
+        await wait(fitted, "full-window PTY resize");
+        await pause(); document.querySelector('button[aria-label="Exit full window"]').click();
+        await wait(() => !document.querySelector(".focus-mode"), "normal terminal restored");
+        await wait(fitted, "restored normal PTY resize");
+        assert(terminal.getBoundingClientRect().bottom <= terminal.closest(".sessions").getBoundingClientRect().bottom + 1, "Restored terminal clipped by session card");
+        terminal.scrollIntoView({ block: "center" }); await pause();
+        await capture("terminal-normal-after"); layout();
+        window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Terminal layout ${innerWidth}px: normal size, fitted output, navigation persistence and full-window round trip pass.` }); return;
+      }
+      await capture("ssh");
       input("direct-ssh-host", "192.0.2.10"); await pause(); button("Connect");
       await wait(() => document.querySelector(".trust-card"), "host fingerprint review");
       assert([...document.querySelectorAll("button")].find(element => element.textContent === "Trust this key").disabled, "SSH trust skipped independent verification");
       layout(); button("SSH keys");
+      if (keysScenario) {
+        async function reopenKeys() {
+          button("Machines"); await wait(() => !document.querySelector(".keys-page"), "left key management");
+          button("SSH keys");
+        }
+        await wait(() => document.getElementById("identity-confirmation"), "missing-key creation form");
+        assert(!document.querySelector(".identity-vault") && !document.body.textContent.includes("Unlock with passphrase"), "Missing key shows existing-key actions");
+        const create = [...document.querySelectorAll("button")].find(button => button.textContent === "Create SSH key");
+        input("identity-passphrase", "isolated-fixture-passphrase"); input("identity-confirmation", "different"); await pause();
+        assert(create.disabled && identityCreates === 0, "Key creation bypassed confirmation");
+        input("identity-confirmation", "isolated-fixture-passphrase"); await pause(); button("Create SSH key");
+        await wait(() => document.getElementById("identity-public-key")?.value === fixtureIdentity.publicKey, "created public key");
+        assert(identityCreates === 1 && document.getElementById("identity-passphrase").value === "" && !document.getElementById("identity-confirmation"), "Create retained passphrase or recreate option");
+        input("identity-passphrase", "isolated-fixture-passphrase"); await pause(); button("Unlock with passphrase");
+        await wait(() => identityUnlocks === 1 && document.getElementById("identity-public-key"), "existing key unlocked");
+        document.querySelector(".identity-vault").open = true;
+        const savedUnlock = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Unlock with saved passphrase");
+        assert(document.querySelectorAll('.identity-vault input[type="checkbox"]').length === 1 && savedUnlock().disabled, "Saved-passphrase settings not a single unselected choice");
+        document.getElementById("remember-identity-consent").click(); await pause();
+        const save = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Save passphrase");
+        assert(save().disabled && savedUnlock().disabled && identityRemembers === 0, "Checking option alone saved a secret or enabled saved unlock");
+        input("identity-passphrase", "isolated-fixture-passphrase"); await pause(); button("Save passphrase");
+        await wait(() => identityRemembers === 1 && document.getElementById("identity-passphrase").value === "" && !savedUnlock().disabled, "confirmed vault save");
+        layout(); assert(document.querySelector(".keys-page").scrollWidth <= document.querySelector(".keys-page").clientWidth + 1, "Key settings overflow narrow screen"); await capture("key-settings");
+        button("Unlock with saved passphrase"); await wait(() => identitySavedUnlocks === 1 && document.getElementById("identity-public-key"), "saved key unlock");
+        document.getElementById("remember-identity-consent").click(); await pause();
+        assert(identityForgets === 0 && savedUnlock().disabled, "Unchecking immediately forgot secret or left saved unlock enabled");
+        button("Forget passphrase"); await wait(() => identityForgets === 1 && !document.getElementById("remember-identity-consent").checked, "confirmed vault forget");
+        assert(!document.getElementById("identity-confirmation"), "Forgetting passphrase removed SSH key");
+        // A stale local remembered hint must fail back to manual authentication.
+        document.getElementById("remember-identity-consent").click(); input("identity-passphrase", "isolated-fixture-passphrase"); await pause(); button("Save passphrase");
+        await wait(() => identityRemembers === 2 && !savedUnlock().disabled, "second vault save");
+        failSavedUnlock = true; button("Unlock with saved passphrase");
+        await wait(() => document.querySelector(".app-identity [role=alert]"), "saved unlock failure");
+        assert(savedUnlock().disabled && !document.getElementById("remember-identity-consent").checked && identityForgets === 1, "Failed unlock retained misleading saved hint or deleted secret");
+        document.querySelector('[aria-label="Rename 192.0.2.10"]').click();
+        await wait(() => document.getElementById("trusted-host-name"), "server name editor");
+        input("trusted-host-name", "Proxmox home"); await pause(); button("Save name");
+        await wait(() => document.querySelector(".trusted-host strong")?.textContent === "Proxmox home", "friendly server name");
+        assert(document.querySelector(".host-fingerprint").textContent.includes("SHA256:fixture") && hostForgets === 0, "Naming changed host trust");
+        await reopenKeys();
+        await wait(() => document.querySelector(".identity-vault") && document.querySelector(".trusted-host strong")?.textContent === "Proxmox home", "existing identity and name after navigation");
+        assert(!document.getElementById("identity-confirmation") && !document.body.textContent.includes("Create SSH key"), "Existing-key remount offers recreation");
+        hostFingerprint = "SHA256:different-fixture"; document.querySelector('[aria-label="Refresh trusted hosts"]').click();
+        await wait(() => document.querySelector(".trusted-host strong")?.textContent === "Unnamed server", "changed key cannot inherit name");
+        hostFingerprint = "SHA256:fixture"; document.querySelector('[aria-label="Refresh trusted hosts"]').click();
+        await wait(() => document.querySelector(".trusted-host strong")?.textContent === "Proxmox home", "exact identity restores name");
+        layout(); await capture("keys-named");
+        button("Forget"); await pause(); assert(hostForgets === 0, "Host removal skipped confirmation"); button("Confirm forget");
+        await wait(() => hostForgets === 1 && document.body.textContent.includes("No host keys trusted yet"), "trusted host removal");
+        failIdentityStatus = true; await reopenKeys();
+        await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Retry key status"), "key status failure");
+        assert(!document.getElementById("identity-passphrase") && !document.body.textContent.includes("Create SSH key"), "Status failure interpreted as missing key");
+        failIdentityStatus = false; button("Retry key status"); await wait(() => document.getElementById("identity-passphrase"), "key status retry");
+        assert(!JSON.stringify(localStorage).includes("isolated-fixture-passphrase"), "Key passphrase persisted in web storage");
+        window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Keys ${innerWidth}px: missing/existing/error states, single-choice consent, saved unlock/failure, secret clearing, exact-identity names and confirmed host removal pass with simulated IPC.` }); return;
+      }
       await wait(() => document.body.textContent.includes("No host keys trusted yet"), "standalone key management");
+      await capture("keys");
       layout(); button("Machines");
       await wait(() => document.getElementById("pve-url"), "return to connection");
       if (definitionsScenario) {
         button("Definitions"); await wait(() => document.getElementById("local-definition-yaml"), "local YAML editor");
+        await capture("definitions");
         layout(); const yaml = document.getElementById("local-definition-yaml").value;
         button("Validate YAML"); await wait(() => document.querySelector(".local-definitions").textContent.includes("Valid definition"), "offline validation");
         assert(localRecords.length === 0, "Validation saved a definition");
@@ -382,6 +630,15 @@
         assert(!document.querySelector(".local-definitions [role=alert]").textContent.includes("fixture-secret"), "Validation error echoed submitted data");
         button("Load kernel-lab"); await pause(); assert(editor.value === localRecords[0].yaml, "Saved canonical YAML was not loaded");
         button("Machines"); button("Definitions"); await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "catalog reopened");
+        button("Remove kernel-lab"); await pause();
+        assert(localRecords.length === 1 && document.querySelector(".definition-removal"), "Removal skipped confirmation");
+        layout();button("Cancel removal");await pause();
+        assert(localRecords.length === 1 && !document.querySelector(".definition-removal"), "Cancellation changed catalog");
+        button("Remove kernel-lab");await pause();button("Confirm removal of kernel-lab");
+        await wait(() => document.querySelector(".local-definitions").textContent.includes("Removed saved definition"), "confirmed local removal");
+        assert(localRecords.length === 0 && ![...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "Removed definition remained listed");
+        button("Machines");button("Definitions");await wait(() => document.getElementById("local-definition-yaml"), "catalog reopened after removal");
+        assert(![...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "Removal did not survive navigation");
         assert(connections === 0, "Local definitions contacted Proxmox"); layout();
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Local definitions React/WebKit ${innerWidth}px: native validation/save, duplicate/error isolation, canonical load, navigation persistence and layout pass.` }); return;
       }
@@ -397,12 +654,144 @@
       await pause(); button("Connect to Proxmox");
       await wait(() => document.querySelectorAll(".direct-machines article").length === 2, "real inventory view");
       layout();
+      if (groupsScenario) {
+        const templates = () => document.querySelectorAll(".direct-templates article");
+        assert(templates().length === 2 && document.querySelectorAll(".direct-machines article").length === 2, "VMs and templates mixed");
+        assert([...templates()].every(card => !card.querySelector("button")), "Template exposes VM power controls");
+        const firstActions = document.querySelector(".direct-machines article .direct-machine-actions").textContent;
+        assert(firstActions.includes("Shut down") && !firstActions.includes("Start"), "Running VM offers Start");
+        const secondActions = document.querySelectorAll(".direct-machines article .direct-machine-actions")[1].textContent;
+        assert(secondActions.includes("Start") && !secondActions.includes("Shut down"), "Stopped VM offers Shut down");
+        const cards = [...document.querySelectorAll(".direct-machines article")];
+        if (innerWidth > 900) assert(Math.abs(cards[0].getBoundingClientRect().height - cards[1].getBoundingClientRect().height) < 1, "Machine card heights differ within row");
+        assert([...document.querySelectorAll(".direct-machine-actions button")].every(button => button.getAttribute("aria-label") && button.title), "Icon action missing accessible name or tooltip");
+        input("machine-search", "9000"); await wait(() => templates().length === 1 && document.querySelectorAll(".direct-machines article").length === 0, "shared template search");
+        input("machine-search", ""); const select = document.getElementById("machine-node"); select.value = "other-node"; select.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(() => templates().length === 1 && document.querySelector(".direct-templates").textContent.includes("Other template"), "shared node filter");
+        select.value = ""; select.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(() => templates().length === 2 && document.querySelectorAll(".direct-machines article").length === 2, "filters cleared");
+        layout(); await capture("inventory-groups");
+        assert(confirmations === 0, "Inventory grouping caused provider action");
+        window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Inventory groups ${innerWidth}px: separate templates, equal machine cards, shared search/node filters and named icon actions pass.` }); return;
+      }
+      if (new URLSearchParams(location.search).get("scenario") === "inventory") {
+        await capture("inventory");
+        assert(document.querySelector(".inventory-overview").textContent.includes("Running"), "Inventory summary missing readable status labels");
+        const search = document.getElementById("machine-search"); search.focus({ preventScroll: true });
+        assert(document.activeElement === search, "Machine search cannot receive keyboard focus");
+        const machinesRegion = document.querySelector('.direct-machines[aria-label="Machines"]');
+        assert(machinesRegion, "Inventory lost its accessible region");
+        const main = document.querySelector(".direct-app .main");
+        const topbar = main.querySelector(".topbar");
+        const status = main.querySelector('.content > [role="status"]');
+        assert(status.getBoundingClientRect().top >= topbar.getBoundingClientRect().bottom - 1, "Inventory status overlaps header");
+        for (const control of topbar.querySelectorAll("button")) {
+          const box = control.getBoundingClientRect(), header = topbar.getBoundingClientRect();
+          assert(box.bottom <= header.bottom && box.left >= 0 && box.right <= innerWidth, "Header clips action controls");
+        }
+        main.scrollTop = main.scrollHeight;
+        await pause();
+        assert(main.scrollTop > 0, "Inventory scroll check did not exercise scrolling");
+        for (const control of document.querySelectorAll(".direct-navigation button")) {
+          const box = control.getBoundingClientRect();
+          assert(box.top >= 0 && box.bottom <= innerHeight, "Scrolling inventory hides navigation");
+          assert(control.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)), "Navigation is obscured");
+        }
+        button("SSH keys");
+        await wait(() => document.querySelector(".app-identity"), "reachable SSH key management");
+        layout();button("Machines");main.scrollTop = 0;
+      }
       assert(!JSON.stringify(localStorage).includes("fixture-secret"), "Secret persisted in web storage");
       assert(JSON.parse(localStorage.getItem("vmanyware.proxmox.profile.v1")).tokenId === "reader@pve!mobile", "Public settings not saved");
+      if(cleanupScenario) {
+        const recovery=()=>document.querySelector(".creation-recovery"), execution=()=>recovery()?.querySelector(".deletion-execution");
+        const scoped=(text)=>[...recovery().querySelectorAll("button")].find(b=>b.textContent===text);
+        await wait(()=>recovery(),"incomplete cleanup source");button("Inspect incomplete creation");await wait(()=>recovery().querySelector(".deletion-review"),"initial read-only cleanup inspection");
+        const freeze=()=>scoped("Freeze creation and prepare cleanup");assert(freeze().disabled&&cleanupFreezes===0,"Inspection implicitly froze provisioning");recovery().querySelector('input[type="checkbox"]').click();await wait(()=>!freeze().disabled,"explicit freeze decision");freeze().click();await wait(()=>execution(),"retained frozen cleanup");
+        assert(cleanupFreezes===1&&cleanupRecord.provisioned===null&&actionRecord.phase==="failed"&&recovery().textContent.includes("No provisioning success is claimed"),"Cleanup invented provisioning success or changed original failure");
+        scoped("Refresh cleanup review").click();await wait(()=>deletionReviews===1&&recovery().querySelector(".deletion-review"),"fresh frozen cleanup review");
+        scoped("Refresh cleanup review").click();await wait(()=>recovery().querySelector("[role=alert]"),"failed cleanup refresh");assert(!recovery().querySelector(".deletion-review")&&!scoped("Delete reviewed instance"),"Failed cleanup refresh retained destructive consent controls");
+        scoped("Refresh cleanup review").click();await wait(()=>deletionReviews===3&&scoped("Delete reviewed instance"),"renewed cleanup receipt");
+        assert([...execution().querySelectorAll('input[type="checkbox"]')].every(box=>!box.checked),"Cleanup refresh restored destructive consent");
+        execution().querySelector("details").open=true;
+        const typed=execution().querySelector('input:not([type="checkbox"])');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(typed,"201");typed.dispatchEvent(new Event("input",{bubbles:true}));
+        for(const box of execution().querySelectorAll('input[type="checkbox"]')) {assert(scoped("Delete reviewed instance").disabled,"Cleanup enabled without all deletion consents");box.click();await pause();}
+        await wait(()=>!scoped("Delete reviewed instance").disabled,"full destructive consent");scoped("Delete reviewed instance").click();await wait(()=>releaseDeletion,"single deletion request");setVisibility("hidden");releaseDeletion();await wait(()=>execution().textContent.includes(cleanupLost?"reply lost":"task running"),"cleanup task receipt");
+        if(cleanupLost) {
+          const detail=execution().querySelector("details");detail.open=true;const field=detail.querySelector('input:not([type="checkbox"])');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,deletionTask);field.dispatchEvent(new Event("input",{bubbles:true}));await pause();assert(scoped("Attach deletion task").disabled,"Cleanup task attachment skipped consent");detail.querySelector('input[type="checkbox"]').click();await wait(()=>!scoped("Attach deletion task").disabled,"matching cleanup task consent");scoped("Attach deletion task").click();await wait(()=>execution().textContent.includes("Deletion · running"),"attached cleanup task");
+        }
+        if(reconciliationScenario) {
+          scoped("Read deletion status").click();await wait(()=>execution().textContent.includes("Original deletion task failed"),"retained failed deletion task");
+          const detail=execution().querySelector(".deletion-reconciliation");detail.open=true;const choice=detail.querySelector("input");
+          assert(scoped("Verify deletion absence").disabled&&reconciliations===0,"Failed task automatically reconciled or restored request consent");
+          setVisibility("visible");await new Promise(resolve=>setTimeout(resolve,2700));assert(reconciliations===0,"Reconciliation ran through polling");
+          choice.click();await wait(()=>!scoped("Verify deletion absence").disabled,"explicit absence request");scoped("Verify deletion absence").click();await wait(()=>execution().querySelector("[role=alert]"),"remaining-volume refusal");
+          assert(!execution().textContent.includes("Instance deleted and retired")&&!choice.checked&&scoped("Verify deletion absence").disabled,"Failed verification retired source or restored request consent");
+          choice.click();await wait(()=>!scoped("Verify deletion absence").disabled,"renewed read-only verification");scoped("Verify deletion absence").click();scoped("Verify deletion absence").click();await wait(()=>releaseReconciliation,"pending independent reconciliation");assert(reconciliations===2&&deletionDispatches===1,"Verification resent deletion or duplicated pending reads");
+          releaseReconciliation();await wait(()=>execution().textContent.includes("Instance deleted and retired"),"reconciled absence proof");assert(execution().textContent.includes("Task outcome: failed")&&execution().textContent.includes("Prior recorded phase: failed"),"Reconciliation invented task success");
+        } else {
+        scoped("Read deletion status").click();await wait(()=>execution().textContent.includes("Task OK but"),"cleanup task OK without absence");assert(!execution().textContent.includes("Instance deleted and retired"),"Cleanup task alone retired failed source");scoped("Read deletion status").click();await wait(()=>execution().textContent.includes("Instance deleted and retired"),"verified incomplete cleanup retirement");
+        }
+        button("Refresh saved environments");await wait(()=>document.querySelector(".direct-environments article"),"incomplete origin registry");const row=document.querySelector(".direct-environments article");assert(row.textContent.includes("Provisioning was never verified")&&row.textContent.includes("Instance deleted and retired")&&!row.textContent.includes("Provisioned at"),"Registry claimed ready guest for failed source");assert([...row.querySelectorAll("button")].filter(b=>b.textContent.includes("SSH")||b.textContent.includes("Observe")).every(b=>b.disabled),"Incomplete record offered guest access");layout();
+        const settings=[...document.querySelectorAll(".direct-actions details")].find(d=>d.querySelector("summary")?.textContent==="History settings");settings.open=true;settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>!recovery(),"retired original history release");assert(cleanupRecord.canonicalYaml.includes("apiVersion: vmanyware.dev/v1")&&cleanupFreezes===1&&deletionDispatches===1&&confirmations===0,"Cleanup lost definition or resent creation/deletion");
+        button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline cleaned source");await wait(()=>document.querySelector(".direct-environments article")?.textContent.includes("Instance deleted and retired"),"offline incomplete retirement");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`${reconciliationScenario?"Deletion reconciliation":"Incomplete cleanup"} ${cleanupLost?"lost":"normal"} React/WebKit ${innerWidth}px: separate freeze/destructive consent, no readiness claim, one deletion, explicit task recovery, independent retirement, history release and offline definition retention pass.`});return;
+      }
+      if(recoveryScenario) {
+        const recovery=()=>document.querySelector(".creation-recovery");await wait(()=>recovery(),"incomplete creation recovery panel");
+        button("Inspect incomplete creation");await wait(()=>recovery().querySelector(".deletion-review"),"owned cleanup scope");assert(recovery().textContent.includes("local-lvm:vm-201-disk-0")&&recovery().textContent.includes("actual deletion requires separate")&&!recovery().querySelector(".deletion-review button,.deletion-review input"),"Read-only recovery allowed mutation or hid scope");layout();
+        button("Inspect incomplete creation");await wait(()=>recovery().querySelector("[role=alert]"),"failed cleanup scope invalidation");assert(!recovery().querySelector(".deletion-review"),"Failed inspection retained old scope");
+        button("Inspect incomplete creation");await wait(()=>recovery().textContent.includes("Clone task is still unresolved"),"recovery blockers");assert(!recovery().querySelector(".deletion-review"),"Blocked creation got cleanup scope");
+        const settings=[...document.querySelectorAll(".direct-actions details")].find(d=>d.querySelector("summary")?.textContent==="History settings");settings.open=true;settings.querySelector("input").click();await pause();button("Clear completed history");await pause();assert(actionRecord?.id==="recovery-original"&&recovery()?.textContent.includes("original definition"),"History clear erased incomplete creation evidence");
+        const definition=[...recovery().querySelectorAll("details")].find(d=>d.querySelector("summary")?.textContent==="Original incomplete creation definition");definition.open=true;assert(definition.textContent.includes("apiVersion: vmanyware.dev/v1"),"Recovery lost original definition");layout();
+        button("Inspect incomplete creation");await wait(()=>releaseRecovery,"deferred recovery reply");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"disconnect during recovery");releaseRecovery();await pause();assert(!recovery()&&confirmations===0&&deletionDispatches===0&&recoveryReads===4,"Late reply crossed scope or recovery sent mutation");
+        window.webkit.messageHandlers.result.postMessage({ok:true,message:`Creation recovery React/WebKit ${innerWidth}px: read-only scope, failed refresh invalidation, blockers, history-clear definition retention and late disconnected reply pass.`});return;
+      }
       if(environmentsScenario) {
         const panel=()=>document.querySelector(".direct-environments"), own=()=>panel().querySelectorAll("article")[0];
         await wait(()=>panel()?.querySelectorAll("article").length===2,"connected retained rows");assert([...panel().querySelectorAll("article")[1].querySelectorAll("button")].every(button=>button.disabled),"Wrong server permitted observation/SSH");
         await wait(()=>document.querySelector(".direct-actions")?.textContent.includes("History settings"),"completed history settings");const history=document.querySelector(".direct-actions");const settings=[...history.querySelectorAll("details")].find(details=>details.querySelector("summary")?.textContent==="History settings");settings.open=true;settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>actionRecord===null,"cleared original action");button("Refresh saved environments");await wait(()=>own()?.textContent.includes("Original operation retained-original-operation"),"retained identity after clear");assert(panel().querySelectorAll("article").length===2,"History clear removed retained environments");
+        if(deletionExecutionScenario) {
+          const find=(text)=>[...own().querySelectorAll("button")].find(b=>b.textContent===text);
+          find("Review instance deletion").click();await wait(()=>own().querySelector(".deletion-execution"),"deletion approval form");
+          const execution=()=>own().querySelector(".deletion-execution");execution().querySelector("details").open=true;
+          const approve=()=>find("Delete reviewed instance");
+          assert(approve().disabled,"Deletion enabled without consent");
+          const write=(element,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(element,value);element.dispatchEvent(new Event("input",{bubbles:true}));};
+          const typed=execution().querySelector('input:not([type="checkbox"])');write(typed,"999");
+          for(const box of execution().querySelectorAll('input[type="checkbox"]')) {box.click();await pause();}
+          assert(approve().disabled,"Wrong typed VMID accepted");write(typed,"201");await wait(()=>!approve().disabled,"complete deletion consent");layout();
+          approve().click();approve().click();await wait(()=>releaseDeletion,"persisted deletion request");assert(deletionDispatches===1&&approve().disabled,"Duplicate pending deletion allowed");
+          setVisibility("hidden");releaseDeletion();await wait(()=>execution().textContent.includes(deletionLost?"reply lost":"task running"),"deletion attempt response");
+          assert(find("Review instance deletion").disabled&&find("Prepare SSH for saved instance").disabled,"Unresolved deletion allowed stale remote action");
+          if(deletionLost) {
+            const details=execution().querySelector("details");details.open=true;
+            const field=details.querySelector('input:not([type="checkbox"])');write(field,deletionTask);await pause();
+            assert(find("Attach deletion task").disabled,"Attachment skipped independent consent");details.querySelector('input[type="checkbox"]').click();await wait(()=>!find("Attach deletion task").disabled,"task attachment consent");find("Attach deletion task").click();await wait(()=>deletionAttachments===1&&execution().textContent.includes("Deletion · running"),"attached deletion task");
+          }
+          await new Promise(resolve=>setTimeout(resolve,2700));assert(deletionReads===0,"Deletion polled while hidden");
+          online=false;setVisibility("visible");await new Promise(resolve=>setTimeout(resolve,2700));assert(deletionReads===0,"Deletion polled while offline");
+          online=true;window.dispatchEvent(new Event("online"));await wait(()=>execution().textContent.includes("Task OK but"),"task OK without absence");assert(!execution().textContent.includes("Instance deleted and retired"),"Task OK alone retired instance");
+          find("Read deletion status").click();await wait(()=>execution().textContent.includes("Instance deleted and retired"),"independent deletion proof");assert(deletionDispatches===1&&deletionReads===2&&own().textContent.includes("apiVersion: vmanyware.dev/v1")&&!find("Read deletion status"),"Deletion lost definition or repeated mutation");layout();
+          if(recreationScenario) {
+            find("Plan a new instance from this definition").click();await wait(()=>document.getElementById("plan-definition")?.value==="kernel-lab","retained definition selected without catalog");
+            assert(document.querySelector(".creation-plan").textContent.includes("Original instance")&&document.getElementById("plan-vmid").value===""&&document.getElementById("plan-template").value==="","Recreation reused old reservation/resource selection");
+            const select=(id,value)=>{const el=document.getElementById(id);Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("change",{bubbles:true}));};
+            select("plan-template","101");select("plan-storage","local-lvm");select("plan-bridge","vmbr0");input("plan-vmid","201");await pause();button("Check creation plan");await wait(()=>document.querySelector(".creation-plan-result"),"fresh recreation plan");
+            const save=[...document.querySelectorAll("button")].find(b=>b.textContent==="Save creation review");assert(save.disabled,"Recreation reused template attestation");
+            for(const box of document.querySelectorAll('.creation-plan-result input[type="checkbox"]')) {box.click();await pause();}
+            button("Check creation plan");await wait(()=>document.querySelector(".creation-plan-result")&&![...document.querySelectorAll("button")].find(b=>b.textContent==="Check creation plan").disabled,"rechecked recreation plan");
+            assert([...document.querySelectorAll('.creation-plan-result input[type="checkbox"]')].every(box=>!box.checked)&&[...document.querySelectorAll("button")].find(b=>b.textContent==="Save creation review").disabled,"Plan recheck reused previous template verification");
+            for(const box of document.querySelectorAll('.creation-plan-result input[type="checkbox"]')) {box.click();await pause();}
+            button("Save creation review");await wait(()=>document.querySelector(".saved-creation-review"),"new recreation review");
+            assert(document.querySelector(".creation-plan-result .recreation-lineage")?.textContent.includes("c".repeat(32))&&document.querySelector(".creation-plan").textContent.includes("Deleted disk and snapshot contents are not restored"),"Recreation lost observed source or implied disk restore");
+            button("Refresh history");await wait(()=>document.querySelector(".direct-actions .recreation-lineage"),"retained recreation lineage in action history");
+            const lineage=document.querySelector(".direct-actions .recreation-lineage");assert(lineage.textContent.includes("retained-original-operation")&&lineage.textContent.includes("delete-attempt")&&lineage.textContent.includes("c".repeat(32)),"History lost immutable retired source identifiers");
+
+            assert(actionRecord.creation.instanceId==="d".repeat(32)&&actionRecord.phase==="review"&&confirmations===0&&!actionRecord.firstStart&&!actionRecord.provisioned&&retainedRows[0].deletionAttempt.phase==="deleted","Recreation reused old instance/evidence or sent clone implicitly");layout();
+          }
+          button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline retired environment");await wait(()=>own()?.textContent.includes("Instance deleted and retired"),"retirement retained offline");assert([...own().querySelectorAll("button")].every(b=>b.disabled)&&deletionDispatches===1,"Offline retirement enabled remote actions");layout();
+          window.webkit.messageHandlers.result.postMessage({ok:true,message:`${recreationScenario?"Recreation lineage":"Deletion execution"} ${deletionLost?"lost":"normal"} React/WebKit ${innerWidth}px: exact consent, single pending dispatch, lifecycle polling, task attachment, independent proof and offline retained definition pass.`});return;
+        }
         if(deletionReviewScenario) {
           const reviewButton=()=>[...own().querySelectorAll("button")].find(button=>button.textContent==="Review instance deletion");
           reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"read-only deletion review");
@@ -415,26 +804,37 @@
         own().querySelector("button").click();await wait(()=>releaseEnvironmentRead,"deferred environment read");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline retained registry after disconnect");await wait(()=>panel()?.querySelectorAll("article").length===2,"retained rows offline again");releaseEnvironmentRead();await pause();assert(!own().textContent.includes("Proxmox power: running")&&[...own().querySelectorAll("button")].every(button=>button.disabled),"Late read crossed disconnected scope");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Retained environments React/WebKit ${innerWidth}px: offline definition/proof, server scope, history-clear survival, identity mismatch/unavailable invalidation, fresh SSH trust boundary and stale disconnected reply pass.`});return;
       }
       if (planScenario) {
-        button("Creation resources"); await wait(() => document.getElementById("plan-definition")?.options.length > 1, "saved definition choices");
+        button("Create environment"); await wait(() => document.getElementById("plan-definition")?.options.length > 1, "saved definition choices");
         const select = (id, value) => { const element = document.getElementById(id); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(element, value); element.dispatchEvent(new Event("change", { bubbles: true })); };
-        select("plan-definition", "kernel-lab"); select("plan-template", "101"); select("plan-storage", "local-lvm"); select("plan-bridge", "vmbr0"); input("plan-vmid", "201"); await pause();
+        select("plan-definition", "kernel-lab"); select("plan-template", "101"); select("plan-storage", "local-lvm"); select("plan-bridge", "vmbr0"); input("plan-vmid", "201"); if(accessVlan) input("plan-vlan", String(accessVlan)); await pause();
         button("Check creation plan"); await wait(() => document.querySelector(".creation-plan-result"), "native creation plan");
         assert(document.querySelector(".creation-plan-result").textContent.includes("no VM created") && document.querySelector(".creation-plan-result").textContent.includes("Still unverified"), "Plan overstated execution/readiness");
         assert(document.querySelector(".creation-plan-result").textContent.includes("40 GiB") && document.querySelector(".creation-plan-result").textContent.includes("201"), "Plan lost desired resources/target"); layout();
+        if (accessVlan) {
+          assert(document.querySelector(".creation-plan-result").textContent.includes("VLAN 42"), "Observed plan hid VLAN");
+          input("plan-vlan", "43"); await pause();
+          assert(!document.querySelector(".creation-plan-result"), "VLAN change retained checked plan or consent");
+          input("plan-vlan", "42"); button("Check creation plan"); await wait(() => document.querySelector(".creation-plan-result"), "fresh tagged plan");
+        }
+        if (efiFirmware) assert(document.querySelector(".creation-plan-result .firmware-info")?.textContent.includes("UEFI (OVMF)") && document.querySelector(".creation-plan-result .firmware-info").textContent.includes("Secure Boot state remain unverified"), "Plan hid auxiliary firmware or claimed Secure Boot proof");
         const save = [...document.querySelectorAll("button")].find(button => button.textContent === "Save creation review");
         assert(save.disabled, "Creation review skipped template attestation");
         const checks = [...document.querySelectorAll(".creation-plan-result input[type=checkbox]")];
-        checks[0].click(); checks[1].click(); await pause(); assert(save.disabled, "Partial attestation enabled preparation");
-        checks[2].click(); await pause(); button("Save creation review");
+        assert(checks.length===4&&document.querySelector(".creation-plan").textContent.includes("prepare its service inside the image"),"Missing explicit guest-agent preparation contract");
+        checks[0].click(); checks[2].click(); await pause(); assert(save.disabled, "Partial attestation enabled preparation");
+        checks[3].click(); await pause(); assert(save.disabled,"Guest-agent image preparation was optional");
+        checks[1].click(); await pause(); button("Save creation review");
         await wait(() => document.querySelector(".saved-creation-review"), "durable creation review");
         assert(document.querySelector(".saved-creation-review").textContent.includes("c".repeat(32)), "Saved review lost instance identity");
         button("Refresh history"); await wait(() => document.querySelector(".direct-actions").textContent.includes("Create environment"), "creation history label");
-        assert(confirmations === 0 && !document.querySelector("dialog[open]"), "Preparing a creation review dispatched an action"); layout();
+        assert(confirmations === 0 && !document.querySelector(".direct-confirm[open]"), "Preparing a creation review dispatched an action"); layout();
         if (workflowScenario) {
           const guided=()=>document.querySelector(".saved-creation-review .creation-workflow");
           button("Review complete provisioning");await wait(()=>guided()?.textContent.includes("Approve and provision environment"),"complete workflow review");
           const approve=()=>[...guided().querySelectorAll("button")].find(button=>button.textContent==="Approve and provision environment");
           assert(approve().disabled&&workflowAdvances===0,"Workflow executed before complete consent");
+          if(efiFirmware) assert(guided().querySelector(".firmware-info")?.textContent.includes("separate EFI variable volume") && guided().textContent.includes("2023k"), "Guided approval hid EFI clone/delete scope");
+          if(accessVlan) assert(guided().textContent.includes("VLAN 42") && guided().textContent.includes("inherited access tag must match"), "Guided approval hid explicit VLAN effects");
           assert(guided().textContent.includes("40 GiB")&&guided().textContent.includes("vma-"+"c".repeat(32))&&guided().textContent.includes("five minutes"),"Workflow lost concrete effects/bounds");
           const exact=guided().querySelector("details");exact.open=true;assert(exact.textContent.includes("fixture-public-key")&&exact.textContent.includes("git, htop")&&exact.textContent.includes("d".repeat(64)),"Workflow lost exact declarations/hash");
           guided().querySelectorAll("input")[0].click();await pause();assert(approve().disabled,"Workflow accepted only one consent");guided().querySelectorAll("input")[1].click();await wait(()=>!approve().disabled,"complete execution consent");
@@ -491,6 +891,8 @@
                 const applyCloud = () => [...cloud().querySelectorAll("button")].find(button => button.textContent === "Apply network and Cloud-Init");
                 await wait(() => applyCloud(), "cloud review");
                 assert(applyCloud().disabled && cloudPuts===0, "Cloud update skipped consent");
+                if (accessVlan) assert(cloud().textContent.includes(",tag=42") && cloud().textContent.includes("inherited tag must match"), "VLAN missing from confirmed network review");
+                assert(cloud().textContent.includes(`${cloudModel}=02:00:00:00:04:01,bridge=vmbr0,firewall=1`) && cloud().textContent.includes("keeps its supported network model"), "Network review lost its source model or preservation explanation");
                 cloud().querySelectorAll("input")[0].click(); await pause(); assert(applyCloud().disabled,"Cloud update accepted only default-user attestation");
                 button("Cancel network/Cloud-Init review"); await wait(() => cloud().textContent.includes("cancelled"),"cancelled cloud review");
                 button("Review network and Cloud-Init"); await wait(() => applyCloud(),"fresh cloud review");
@@ -625,18 +1027,41 @@
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Creation plan React/WebKit ${innerWidth}px: saved-definition hash and explicit mapping, read-only report, explicit attestation, retained identity/history, cancellation without dispatch, VMID refusal and layout pass.` }); return;
       }
       if (resourcesScenario) {
-        button("Creation resources"); await wait(() => document.querySelector(".creation-resources")?.textContent.includes("Debian source"), "native creation resources");
+        const trigger = [...document.querySelectorAll("button")].find(button => button.textContent === "Create environment");
+        trigger.focus();
+        button("Create environment"); await wait(() => document.querySelector(".creation-resources")?.textContent.includes("Debian source"), "native creation resources");
+        await wait(() => document.querySelector(".creation-plan").textContent.includes("Save an environment definition"), "missing-definition explanation");
+        assert(!document.getElementById("plan-definition"), "Missing prerequisites show unusable creation fields");
+        const modal = document.querySelector(".creation-modal");
+        assert(modal.matches(":modal") && modal.contains(document.activeElement), "Creation did not contain keyboard focus");
+        document.getElementById("machine-search").focus();
+        assert(modal.contains(document.activeElement), "Creation allows focus behind modal");
+        const box = modal.getBoundingClientRect();
+        assert(box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight, "Creation modal exceeds viewport");
+        await capture("creation-modal");
+        modal.scrollTop = modal.scrollHeight; await pause();
+        const close = modal.querySelector('[aria-label="Close resources"]').getBoundingClientRect();
+        assert(close.top >= 0 && close.bottom <= innerHeight, "Creation close action scrolls out of reach");
+        modal.dispatchEvent(new Event("cancel", { cancelable: true }));
+        await wait(() => !document.querySelector(".creation-modal"), "creation cancelled without action");
+        assert(document.activeElement === trigger && confirmations === 0, "Creation dismissal lost focus or submitted action");
+        button("Create environment"); await wait(() => document.querySelector(".creation-resources")?.textContent.includes("Debian source"), "creation reopened");
         assert(document.querySelector(".creation-resources").textContent.includes("10.0 GiB") && document.querySelector(".creation-resources").textContent.includes("vmbr0"), "Missing storage/bridge"); layout();
         failResources = true; button("Refresh creation resources"); await wait(() => document.querySelector(".creation-resources [role=alert]"), "resource permission failure");
         assert(!document.querySelector(".creation-resources").textContent.includes("Debian source"), "Permission error retained unlabelled resources");
         failResources = false; deferResources = true; button("Refresh creation resources"); await wait(() => releaseResources, "pending resource refresh");
         button("Close resources"); await wait(() => !document.querySelector(".creation-resources"), "resources closed before late reply"); releaseResources(); await pause();
         assert(!document.querySelector(".creation-resources") && confirmations === 0, "Late resources restored a closed panel or submitted mutation");
+        deferResources = false; button("Create environment");
+        await wait(() => document.querySelector(".creation-modal:modal"), "creation before destination handoff");
+        button("SSH keys"); await wait(() => document.querySelector(".keys-page") && !document.querySelector(".creation-modal"), "destination change removes modal");
+        button("Machines"); await wait(() => document.querySelector(".direct-machines article"), "return to connected inventory");
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Creation resources React/WebKit ${innerWidth}px: native node binding, templates/storage/bridges, permission refusal, stale-close isolation and layout pass.` }); return;
       }
       button("Snapshots");
       await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("before-work"), "scoped snapshot list");
       assert(document.querySelector(".direct-snapshots").textContent.includes("may be incomplete"), "Incomplete snapshot state hidden");
+      assert(![...document.querySelectorAll(".direct-snapshots button")].some(button => button.textContent === "Review restoration"), "Incomplete snapshot offers restoration");
       layout(); failSnapshots = true; button("Refresh snapshots");
       await wait(() => document.querySelector(".direct-snapshots [role=alert]"), "snapshot permission failure");
       assert(!document.querySelector(".direct-snapshots").textContent.includes("before-work"), "Failed read retained unlabelled snapshot data");
@@ -708,6 +1133,33 @@
         await wait(() => !document.querySelector("dialog[open]"), "submitted dialog closed");
         await new Promise(resolve => setTimeout(resolve, 2800));
         assert(taskReads === 0, "Polled a task while the app was hidden");
+        if(readGuardScenario) {
+          const read=()=>[...document.querySelectorAll(".direct-actions button")].find(node=>node.textContent==="Read task status");
+          // Same-event clicks exercise the synchronous guard before React renders disabled.
+          const first=read();first.click();first.click();first.click();
+          await wait(()=>releaseTaskRead && read()?.disabled && read()?.getAttribute("aria-busy")==="true","pending read feedback");
+          setVisibility("visible");window.dispatchEvent(new Event("online"));
+          await new Promise(resolve=>setTimeout(resolve,2800));
+          assert(taskReads===1,"Manual/foreground/online/interval reads overlapped");
+          setVisibility("hidden");releaseTaskRead("error");
+          await wait(()=>document.querySelector(".direct-actions [role=alert]") && !read()?.disabled,"read retry after rejection");
+          read().click();read().click();
+          await wait(()=>taskReads===2 && releaseTaskRead && read()?.disabled,"second held read");
+          releaseTaskRead("running");
+          await wait(()=>!read()?.disabled && !document.querySelector(".direct-actions [role=alert]"),"successful read releases guard and clears error");
+          read().click();
+          await wait(()=>taskReads===3 && releaseTaskRead,"terminal read");releaseTaskRead("succeeded");
+          await wait(()=>!read() && document.querySelector(".direct-operation")?.textContent.includes("succeeded"),"terminal result rendered");
+          assert(confirmations===1 && taskReads===3,"Read retry replayed mutation or lost a read");
+          actionRecord={...actionRecord,phase:"running",note:"Owned pending recovery."};
+          button("Refresh history");await wait(()=>read() && !read().disabled,"pending history reloaded");
+          read().click();await wait(()=>taskReads===4 && releaseTaskRead,"read before disconnect");
+          button("Disconnect");await wait(()=>document.getElementById("pve-url"),"disconnect with pending read");
+          releaseTaskRead("succeeded");await pause();
+          assert(!document.querySelector(".direct-actions") && !document.querySelector(".direct-machines") && confirmations===1,"Late task read restored disconnected scope or replayed mutation");
+          layout();
+          window.webkit.messageHandlers.result.postMessage({ok:true,message:`Task read guard React/WebKit ${innerWidth}px: same-event clicks plus foreground/online/interval events coalesce; rejection retry, next read, terminal result and stale disconnected reply pass.`});return;
+        }
         setVisibility("visible");
         await wait(() => document.querySelector(".direct-operation")?.textContent.includes("succeeded"), "automatic task completion");
         assert(confirmations === 1 && taskReads >= 2, "Incorrect submit/poll counts");

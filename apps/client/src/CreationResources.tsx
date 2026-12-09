@@ -1,10 +1,25 @@
-import { useEffect, useState } from "react";
-import { CreationPlan } from "./CreationPlan";
+import { useEffect, useRef, useState } from "react";
+import { CreationPlan, type Recreation } from "./CreationPlan";
 import { invoke } from "@tauri-apps/api/core";
+import { Icon } from "./icons";
 
-export type CreationOptions = { connectionId: number; node: string; templates: { vmid: number; name: string | null; status: string }[]; storages: { storage: string; avail: number | null }[]; networks: { iface: string; type: string }[] };
+/** Native modal focus containment; closing only dismisses this planning view. */
+export function CreationResourcesDialog(props: Parameters<typeof CreationResources>[0]) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    const element = dialog.current;
+    element?.showModal();
+    return () => { element?.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
+  }, []);
+  return <dialog ref={dialog} className="creation-modal" aria-labelledby="creation-dialog-title" onCancel={event => { event.preventDefault(); props.onClose(); }}>
+    <CreationResources {...props} />
+  </dialog>;
+}
 
-export function CreationResources({ connectionId, nodes, onClose }: { connectionId: number; nodes: { node: string; status: string }[]; onClose: () => void }) {
+export type CreationOptions = { connectionId: number; node: string; templates: { vmid: number; name: string | null; status: string }[]; storages: { storage: string; avail: number | null }[]; networks: { iface: string; type: string; bridge_vlan_aware?: boolean }[] };
+
+export function CreationResources({ connectionId, nodes, onClose, recreation }: { connectionId: number; nodes: { node: string; status: string }[]; onClose: () => void; recreation?: Recreation | null }) {
   const [node, setNode] = useState(nodes.find(node => node.status === "online")?.node ?? "");
   const [attempt, setAttempt] = useState(0), [busy, setBusy] = useState(false);
   const [resources, setResources] = useState<CreationOptions | null>(null), [error, setError] = useState("");
@@ -18,15 +33,15 @@ export function CreationResources({ connectionId, nodes, onClose }: { connection
     }).catch(reason => { if (active) setError(String(reason)); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [connectionId, node, attempt]);
-  return <section className="panel creation-resources" aria-label="Creation resources">
-    <div className="panel-header"><h2>Creation resources</h2><button type="button" onClick={onClose}>Close resources</button></div>
+  return <section className="panel creation-resources" aria-label="Create environment">
+    <div className="panel-header"><div><p className="eyebrow">New environment</p><h2 id="creation-dialog-title">Create an environment</h2></div><button type="button" className="icon" title="Close creation" aria-label="Close resources" onClick={onClose}><Icon name="close" /><span className="sr-only">Close resources</span></button></div>
     <div className="panel-body stack">
       <label htmlFor="creation-node">Node for the new environment</label><select id="creation-node" value={node} onChange={event => setNode(event.target.value)}><option value="">Select an online node</option>{nodes.filter(node => node.status === "online").map(node => <option key={node.node}>{node.node}</option>)}</select>
       <p className="hint">These are resources visible to your API token. Template compatibility, permissions and capacity still need checking before creation. This view does not create a VM.</p>
       {busy && <p role="status">Reading creation resources…</p>}
       {error && <p role="alert" className="error">{error}</p>}
       {resources && <>
-        <CreationPlan key={`plan.${resources.connectionId}.${resources.node}`} resources={resources} />
+        <CreationPlan recreation={recreation} key={`plan.${resources.connectionId}.${resources.node}`} resources={resources} />
         <h3>QEMU templates</h3>{resources.templates.length ? resources.templates.map(template => <p key={template.vmid}>{template.name || "Unnamed template"} · {template.vmid} · {template.status}</p>) : <p>No QEMU templates visible on this node.</p>}
         <h3>Active VM disk storage</h3>{resources.storages.length ? resources.storages.map(storage => <p key={storage.storage}>{storage.storage} · {storage.avail === null ? "Available space unknown" : `${(storage.avail / 1024 ** 3).toFixed(1)} GiB available`}</p>) : <p>No active VM disk storage visible on this node.</p>}
         <h3>Active bridges and virtual networks</h3>{resources.networks.length ? resources.networks.map(network => <p key={network.iface}>{network.iface} · {network.type}</p>) : <p>No active bridges or virtual networks visible on this node.</p>}

@@ -1,5 +1,10 @@
 // Small inline stroke icons; no icon font or runtime dependency.
 const paths: Record<string, string> = {
+  file: "M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h6",
+  search: "M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
+  shield: "M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM8 12l3 3 5-6",
+  disconnect: "M9 5H4v14h5M8 12h13M17 8l4 4-4 4",
+  edit: "M15 5l4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15z",
   servers: "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01",
   plus: "M12 5v14M5 12h14",
   terminal: "M4 5h16v14H4zM8 10l3 2-3 2M13 15h3",

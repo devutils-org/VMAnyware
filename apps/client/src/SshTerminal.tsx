@@ -80,7 +80,10 @@ export function SshTerminal({ id, account }: { id: string; account: string }) {
     <h3>SSH terminal · {account}</h3>
     <p role="status">{status}</p>
     {error && <p role="alert" className="error">{error}</p>}
-    <div ref={container} className="ssh-terminal" aria-label={`SSH terminal for ${account}`} />
+    <div className="ssh-terminal" aria-label={`SSH terminal for ${account}`}>
+      {/* Fit against the usable content box, excluding the frame's border/padding. */}
+      <div ref={container} className="ssh-terminal-viewport" />
+    </div>
     {androidInput ? <MobileTerminalInput disabled={closed} send={bytes => transport.current?.write(bytes)} disconnect={disconnect} /> : <div className="connection-fields">
       <button type="button" disabled={closed} onClick={() => transport.current?.write(new Uint8Array([3]))}>Send Ctrl-C</button>
       <button type="button" disabled={closed} onClick={disconnect}>Disconnect</button>

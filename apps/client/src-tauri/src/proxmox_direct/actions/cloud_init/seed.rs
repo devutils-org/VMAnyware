@@ -120,7 +120,7 @@ fn validate(user: &str, network: &str, name: &str, step: &CloudInitStep) -> Resu
     if data.version != 1 || data.config.is_empty() || data.config.len() > 2 {
         return Err(SEED_INVALID.into());
     }
-    let mac = network_parts(&step.network).ok_or(SEED_INVALID)?.0;
+    let mac = network_parts(&step.network).ok_or(SEED_INVALID)?.mac;
     let mut physical = false;
     let mut dns = false;
     for entry in data.config {

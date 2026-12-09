@@ -7,9 +7,21 @@ const MAX_ENVIRONMENTS: usize = 128;
 const HISTORICAL: &str =
     "Retained historical provisioning evidence; not current health or SSH readiness.";
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    #[default]
+    Provisioned,
+    IncompleteCleanup,
+}
+const INCOMPLETE: &str =
+    "Retained incomplete creation evidence for cleanup; never provisioning success.";
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Environment {
+    #[serde(default)]
+    origin: Origin,
     pub(super) source: Box<Operation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) deletion: Option<Box<super::deletion::Review>>,
@@ -71,7 +83,34 @@ fn normalized(op: &Operation) -> Operation {
     }
     op
 }
+fn incomplete_source(op: &Operation) -> Operation {
+    let mut op = normalized(op);
+    op.note = INCOMPLETE.into();
+    op
+}
 impl Environment {
+    pub(super) fn cleanup_operation(&self) -> Option<&str> {
+        (self.origin == Origin::IncompleteCleanup).then_some(self.source.id.as_str())
+    }
+    pub(super) fn from_incomplete(
+        source: &Operation,
+        review: deletion::Review,
+    ) -> Result<Self, String> {
+        let record = Self {
+            origin: Origin::IncompleteCleanup,
+            source: Box::new(incomplete_source(source)),
+            deletion: Some(Box::new(review)),
+            deletion_check: None,
+            deletion_attempt: None,
+            observation: None,
+            check: None,
+        };
+        if !record.valid() {
+            return Err(STORAGE.into());
+        }
+        Ok(record)
+    }
+
     pub(super) fn invalidate_observation(&mut self) {
         self.observation = None;
         self.check = None;
@@ -86,8 +125,18 @@ impl Environment {
             .instance_id
     }
     fn valid(&self) -> bool {
-        self.source.phase == Phase::Provisioned
-            && self.source.validate()
+        (match self.origin {
+            Origin::Provisioned => {
+                self.source.phase == Phase::Provisioned && self.source.note == HISTORICAL
+            }
+            Origin::IncompleteCleanup => {
+                creation_recovery::retain(&self.source)
+                    && self.source.provisioned.is_none()
+                    && self.source.note == INCOMPLETE
+                    && self.observation.is_none()
+                    && self.check.is_none()
+            }
+        }) && self.source.validate()
             && self
                 .deletion
                 .as_ref()
@@ -104,9 +153,12 @@ impl Environment {
                         .is_some_and(|review| a.matches_review(review))
             })
             && self.source.workflow.is_none()
-            && self.source.note == HISTORICAL
             && serde_json::to_value(&self.source).ok()
-                == serde_json::to_value(normalized(&self.source)).ok()
+                == serde_json::to_value(match self.origin {
+                    Origin::Provisioned => normalized(&self.source),
+                    Origin::IncompleteCleanup => incomplete_source(&self.source),
+                })
+                .ok()
             && self.observation.as_ref().is_none_or(Observation::valid)
             && self
                 .check
@@ -146,6 +198,7 @@ pub(super) fn capture(
                 return Err("Retained environment capacity reached. Existing records were preserved; no automatic eviction.".into());
             }
             records.push(Environment {
+                origin: Origin::Provisioned,
                 source: Box::new(source),
                 deletion: None,
                 deletion_attempt: None,
@@ -160,6 +213,9 @@ pub(super) fn capture(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
+    origin: Origin,
+    recreated_from: Option<crate::proxmox_direct::provisioning::plan::RecreationSource>,
+    recreation: Option<crate::proxmox_direct::provisioning::plan::Request>,
     instance_id: String,
     operation_id: String,
     endpoint: String,
@@ -169,7 +225,7 @@ pub struct Summary {
     canonical_yaml: String,
     plan_hash: String,
     guest_user: String,
-    provisioned: provisioned::Provisioned,
+    provisioned: Option<provisioned::Provisioned>,
     observation: Option<Observation>,
     deletion: Option<Box<super::deletion::Review>>,
     deletion_attempt: Option<Box<super::deletion::execution::Attempt>>,
@@ -180,6 +236,13 @@ pub(super) fn summary(record: &Environment) -> Result<Summary, String> {
     let definition =
         vmanyware_definition::Definition::parse(&creation.canonical_yaml).map_err(|_| STORAGE)?;
     Ok(Summary {
+        origin: record.origin,
+        recreated_from: creation.recreation_source().cloned(),
+        recreation: record
+            .deletion_attempt
+            .as_ref()
+            .filter(|attempt| attempt.retired())
+            .map(|_| creation.mapping()),
         instance_id: creation.instance_id.clone(),
         operation_id: source.id.clone(),
         endpoint: source.endpoint.clone(),
@@ -189,7 +252,7 @@ pub(super) fn summary(record: &Environment) -> Result<Summary, String> {
         canonical_yaml: creation.canonical_yaml.clone(),
         plan_hash: creation.plan_hash.clone(),
         guest_user: creation.guest_user().into(),
-        provisioned: source.provisioned.clone().ok_or(STORAGE)?,
+        provisioned: source.provisioned.clone(),
         observation: record.observation.clone(),
         deletion: record.deletion.clone(),
         deletion_attempt: record.deletion_attempt.clone(),
@@ -282,7 +345,7 @@ impl DirectProxmox {
                 .iter_mut()
                 .find(|r| r.source.endpoint == endpoint && r.instance_id() == instance)
                 .ok_or(INVALID)?;
-            if record.deletion_attempt.is_some() {return Err("Read the retained deletion outcome; this instance cannot be observed as an active guest.".into());}
+            if record.origin != Origin::Provisioned || record.deletion_attempt.is_some() {return Err("Read the retained deletion outcome; this instance cannot be observed as an active guest.".into());}
             record.observation = None;
             record.check = Some(check.clone());
             Ok(record.source.clone())
@@ -316,7 +379,7 @@ impl DirectProxmox {
                 .environments
                 .iter()
                 .find(|r| r.source.endpoint == endpoint && r.instance_id() == instance)
-                .filter(|r|r.deletion_attempt.is_none())
+                .filter(|r|r.origin == Origin::Provisioned && r.deletion_attempt.is_none())
                 .map(|r| r.source.clone())
                 .ok_or_else(|| "Deletion/retirement or missing identity prevents SSH preparation for this saved instance.".to_string())
         })?;
@@ -362,4 +425,140 @@ pub async fn prepare_proxmox_environment_ssh(
     state
         .prepare_environment_ssh(connection_id, &instance_id)
         .await
+}
+
+fn recreation_source(
+    record: &Environment,
+) -> Result<crate::proxmox_direct::provisioning::plan::RecreationSource, String> {
+    let (attempt, retired_at) = record
+        .deletion_attempt
+        .as_ref()
+        .and_then(|a| a.retirement())
+        .ok_or("Recreation requires independently verified retirement of this saved instance.")?;
+    let creation = record.source.creation.as_ref().ok_or(STORAGE)?;
+    Ok(
+        crate::proxmox_direct::provisioning::plan::RecreationSource {
+            instance_id: record.instance_id().into(),
+            operation_id: record.source.id.clone(),
+            target: record.source.target.clone(),
+            definition_hash: creation.mapping().definition_hash,
+            plan_hash: creation.plan_hash.clone(),
+            deletion_attempt_id: attempt.into(),
+            retired_at,
+            origin: record.origin,
+        },
+    )
+}
+impl DirectProxmox {
+    pub(crate) fn retained_recreation_source(
+        &self,
+        connection: u64,
+        instance: &str,
+    ) -> Result<
+        (
+            vmanyware_definition::Definition,
+            crate::proxmox_direct::provisioning::plan::RecreationSource,
+        ),
+        String,
+    > {
+        let endpoint = self.provider(connection)?.endpoint.to_string();
+        self.journal.access(|saved| {
+            let record = saved
+                .environments
+                .iter()
+                .find(|r| r.source.endpoint == endpoint && r.instance_id() == instance)
+                .ok_or(INVALID)?;
+            let source = recreation_source(record)?;
+            let definition = vmanyware_definition::Definition::parse(
+                &record
+                    .source
+                    .creation
+                    .as_ref()
+                    .ok_or(STORAGE)?
+                    .canonical_yaml,
+            )
+            .map_err(|_| STORAGE)?;
+            Ok((definition, source))
+        })
+    }
+}
+pub(super) fn valid_recreation_sources(saved: &Saved) -> bool {
+    saved
+        .operations
+        .iter()
+        .chain(saved.environments.iter().map(|r| r.source.as_ref()))
+        .all(|op| {
+            op.creation
+                .as_ref()
+                .and_then(|c| c.recreation_source())
+                .is_none_or(|source| {
+                    source.operation_id != op.id
+                        && saved
+                            .environments
+                            .iter()
+                            .find(|r| {
+                                r.source.endpoint == op.endpoint
+                                    && r.instance_id() == source.instance_id
+                            })
+                            .and_then(|record| recreation_source(record).ok())
+                            .is_some_and(|actual| actual == *source)
+                })
+        })
+}
+
+// A frozen operation is historical even after cleanup, never resumable.
+pub(super) fn cleanup_retired(records: &[Environment], op: &Operation) -> bool {
+    records.iter().any(|r| {
+        r.source.endpoint == op.endpoint
+            && r.cleanup_operation() == Some(op.id.as_str())
+            && r.deletion_attempt.as_ref().is_some_and(|a| a.retired())
+    })
+}
+pub(super) fn unfinished(op: &Operation, records: &[Environment]) -> bool {
+    !op.phase.terminal() && !cleanup_retired(records, op)
+}
+pub(super) fn frozen_operations(
+    saved: &Saved,
+) -> Result<Vec<(String, String, serde_json::Value)>, String> {
+    saved
+        .operations
+        .iter()
+        .filter(|op| {
+            saved.environments.iter().any(|r| {
+                r.source.endpoint == op.endpoint && r.cleanup_operation() == Some(op.id.as_str())
+            })
+        })
+        .map(|op| {
+            Ok((
+                op.endpoint.clone(),
+                op.id.clone(),
+                serde_json::to_value(op).map_err(|_| STORAGE)?,
+            ))
+        })
+        .collect()
+}
+pub(super) fn preserve_frozen(
+    saved: &Saved,
+    before: &[(String, String, serde_json::Value)],
+) -> Result<(), String> {
+    for (endpoint, id, original) in before {
+        if let Some(op) = saved
+            .operations
+            .iter()
+            .find(|op| &op.endpoint == endpoint && &op.id == id)
+        {
+            if serde_json::to_value(op).map_err(|_| STORAGE)? != *original {
+                return Err("This creation is frozen for cleanup. Its historical provisioning commands cannot run again.".into());
+            }
+        } else if !saved.environments.iter().any(|r| {
+            &r.source.endpoint == endpoint
+                && r.cleanup_operation() == Some(id.as_str())
+                && r.deletion_attempt.as_ref().is_some_and(|a| a.retired())
+        }) {
+            return Err(
+                "Keep frozen creation evidence until independent cleanup retirement.".into(),
+            );
+        }
+    }
+    Ok(())
 }

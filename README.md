@@ -20,9 +20,18 @@ It remembers public connection settings and optionally saves the API token in th
 iOS device Keychain after a verified connection (ADR 0101). Other platforms keep
 the token in native connection memory. Direct guest SSH, snapshot listing and
 reviewed disk snapshot creation/restoration and a private local definition catalog
-are available; direct provisioning is still being migrated. Real provider/device acceptance remains open.
+are available. Direct provisioning, recovery and retained-definition recreation
+are implemented with local/generated-provider evidence. Real provider/device
+acceptance remains open.
 The existing server-backed implementation below does not establish direct-mode support.
 See [setup and acceptance](docs/direct-proxmox.md) and [ADR 0099](docs/decisions/0099-direct-proxmox-client-first.md).
+
+## First iPhone test
+
+From this repository on the configured Mac, run `make ios-iphone` and leave that
+terminal open. In Xcode, select your physical iPhone and press **Run** (`Cmd+R`).
+See the [short first-test guide](docs/iphone-first-test.md) for signing, connection
+inputs and the boundary before real VM changes. No VMAnyware service is required.
 
 ## Historical Linux server package
 

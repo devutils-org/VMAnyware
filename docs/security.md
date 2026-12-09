@@ -1,5 +1,9 @@
 # Security review and trust boundaries
 
+Historical report: this page retains earlier server/client evidence and its original
+scope. For the current direct product and unclosed device/provider/release gates,
+use the [standalone readiness audit](standalone-readiness.md).
+
 Reviewed against the current source on 2026-10-21. This is a source/evidence review,
 not a penetration test, deployment certification or release acceptance. Historical
 runtime evidence in STATE.md applies only to its recorded platform and artifact.

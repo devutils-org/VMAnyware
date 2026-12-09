@@ -21,5 +21,7 @@ assert set(capability['permissions']) == expected, 'Unexpected or missing produc
 assert len(capability['permissions']) == len(expected)
 config = json.loads((root / 'tauri.conf.json').read_text())
 assert config['app']['security']['capabilities'] == ['default'], 'Unexpected enabled capability'
-assert 'owned-fixture-report' not in source, 'Fixture permission granted in production'
+for fixture_permission in ('owned-fixture-report', 'owned-direct-fixture'):
+    assert fixture_permission not in source, 'Fixture permission granted in production'
+assert not {'smoke_report', 'smoke_rotate_host', 'direct_fixture_state'}.intersection(commands), 'Fixture handler registered in production'
 print(f'Production IPC permissions: {len(commands)} commands, local main window only; fixture reporting ungranted.')

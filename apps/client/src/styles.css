@@ -215,6 +215,7 @@ legend { padding: 0 6px; color: var(--soft); font-size: 12px; }
 
 /* ---------- terminal ---------- */
 .ssh-terminal { height: min(32rem, 60dvh); min-height: 10rem; min-width: 0; margin-block: 12px; padding: 8px; background: #030305; border: 1px solid var(--line-strong); border-radius: var(--radius-control); overflow: hidden; }
+.ssh-terminal-viewport { height: 100%; min-width: 0; }
 .ssh-terminal textarea { min-height: 0; resize: none; }
 .mobile-terminal-controls { position: sticky; bottom: 0; z-index: 2; padding: 8px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-control); }
 .mobile-terminal-controls form { display: flex; align-items: end; gap: 8px; }

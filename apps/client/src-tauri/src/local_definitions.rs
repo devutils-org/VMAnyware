@@ -178,6 +178,18 @@ impl LocalDefinitions {
             Ok(records)
         })
     }
+    fn remove(&self, name: &str, hash: &str, confirmed: bool) -> Result<(), String> {
+        if !confirmed {
+            return Err("Confirm removal of this saved definition first.".into());
+        }
+        self.access(true, |records| {
+            let index = records.iter().position(|record| record.name == name && record.hash == hash)
+                .ok_or("The selected local definition is missing or its hash changed. Reload definitions.")?;
+            records.remove(index);
+            Ok(())
+        })
+    }
+
     fn save(&self, yaml: &str) -> Result<Record, String> {
         let mut record = validate(yaml)?;
         record.created_at = std::time::SystemTime::now()
@@ -218,5 +230,19 @@ pub async fn save_local_definition(
         .map_err(|_| STORAGE)?
 }
 
+#[tauri::command]
+pub async fn remove_local_definition(
+    state: tauri::State<'_, LocalDefinitions>,
+    name: String,
+    hash: String,
+    confirmed: bool,
+) -> Result<(), String> {
+    let store = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || store.remove(&name, &hash, confirmed))
+        .await
+        .map_err(|_| STORAGE)?
+}
+
 #[cfg(test)]
+#[path = "local_definitions/tests.rs"]
 mod tests;

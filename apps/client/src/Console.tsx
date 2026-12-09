@@ -20,10 +20,27 @@ export function Console({ native, target, onSession, onOpenKeychain, idPrefix = 
   const [step, setStep] = useState<Step>("address");
   const [inspection, setInspection] = useState<Inspection | null>(null), [verified, setVerified] = useState(false);
   const [source, setSource] = useState<"application" | "system" | "agent">(systemRemembered() ? "system" : "application");
+  const [capabilities, setCapabilities] = useState<{ application: boolean; system: boolean; agent: boolean; exists: boolean | null } | null>(null);
   const [passphrase, setPassphrase] = useState(""), [error, setError] = useState("");
   const [selection, setSelection] = useState<Selection | null>(null);
   const generation = useRef(0), challenge = useRef<string | null>(null), selected = useRef<string | null>(null);
   const label = target?.label ?? `${username}@${host}`;
+  const sources = capabilities ? [
+    ...(capabilities.application && capabilities.exists === true ? ["application" as const] : []),
+    ...(capabilities.system && capabilities.exists === true && systemRemembered() ? ["system" as const] : []),
+    ...(capabilities.agent ? ["agent" as const] : []),
+  ] : [];
+  useEffect(() => {
+    if (!native) return;
+    let active = true;
+    void Promise.all(["identity_support", "system_identity_support", "ssh_agent_support"].map(command => invoke<boolean>(command).catch(() => false))).then(async ([application, system, agent]) => {
+      const exists = application ? await invoke<boolean>("app_identity_exists").catch(() => null) : false;
+      if (!active) return;
+      setCapabilities({ application, system, agent, exists });
+      setSource(system && exists && systemRemembered() ? "system" : application && exists ? "application" : agent ? "agent" : "application");
+    });
+    return () => { active = false; };
+  }, [native]);
 
   function release() {
     if (challenge.current) void invoke("cancel_ssh_host", { challengeId: challenge.current }).catch(() => {});
@@ -66,7 +83,7 @@ export function Console({ native, target, onSession, onOpenKeychain, idPrefix = 
 
   async function connect(event?: FormEvent) {
     event?.preventDefault();
-    if (step !== "identity") return;
+    if (step !== "identity" || !sources.includes(source)) return;
     const current = generation.current, secret = passphrase;
     setPassphrase(""); setError(""); setStep("connecting");
     try {
@@ -119,7 +136,7 @@ export function Console({ native, target, onSession, onOpenKeychain, idPrefix = 
     {step === "trust" && inspection && <div className="trust-card">
       {inspection.status === "changed"
         ? <p role="alert" className="error">This host presents a different key than the one you trusted. This happens after recreating a VM, or if someone is intercepting the connection.</p>
-        : <p>First connection to {inspection.host}. Compare this fingerprint with the VM itself (for example <code>qm guest exec</code> on Proxmox) before trusting it.</p>}
+        : <p>First connection to {inspection.host}. Compare this fingerprint through an independent trusted connection to this server before trusting it.</p>}
       <dl className="facts">
         {inspection.previousFingerprint && <div><dt>Previous</dt><dd className="mono">{inspection.previousFingerprint}</dd></div>}
         <div><dt>{inspection.algorithm}</dt><dd className="mono">{inspection.fingerprint}</dd></div>
@@ -129,6 +146,7 @@ export function Console({ native, target, onSession, onOpenKeychain, idPrefix = 
     </div>}
 
     {(step === "identity" || step === "connecting") && !selection && <form className="identity-card" onSubmit={connect}>
+      {!capabilities ? <p role="status">Checking available authentication methods…</p> : !sources.length ? <p className="hint">{capabilities.exists === false && capabilities.application ? "Create this device's application key in SSH keys before connecting." : capabilities.exists === null ? "The application key could not be checked. Open SSH keys and retry its status." : "No supported SSH authentication method is available on this device."}</p> : <>
       {source === "application" && <div className="field"><label htmlFor={`${idPrefix}-passphrase`}>Application key passphrase</label>
         <input id={`${idPrefix}-passphrase`} type="password" minLength={16} required autoComplete="off" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></div>}
       {source === "system" && <p className="hint">Using the application key unlocked by your system key store.</p>}
@@ -136,12 +154,13 @@ export function Console({ native, target, onSession, onOpenKeychain, idPrefix = 
       <div className="actions-row">
         <button type="submit" className="primary" disabled={busy}>{step === "connecting" ? "Opening session…" : `Open terminal as ${username}`}</button>
         <select aria-label="Identity source" value={source} onChange={event => setSource(event.target.value as typeof source)}>
-          <option value="application">Application key (passphrase)</option>
-          <option value="system">Application key (system key store)</option>
-          <option value="agent">SSH agent</option>
+          {sources.includes("application") && <option value="application">Application key (passphrase)</option>}
+          {sources.includes("system") && <option value="system">Application key (system key store)</option>}
+          {sources.includes("agent") && <option value="agent">SSH agent</option>}
         </select>
       </div>
-      {onOpenKeychain && <p className="hint">Save the passphrase in your system key store from <button type="button" className="link" onClick={onOpenKeychain}>Keychain</button> to connect in one click.</p>}
+      </>}
+      {onOpenKeychain && <p className="hint">{capabilities?.exists === false ? "Set up your identity in " : "Manage your application key in "}<button type="button" className="link" onClick={onOpenKeychain}>SSH keys</button>.</p>}
     </form>}
 
     {selection && <div className="identity-card">

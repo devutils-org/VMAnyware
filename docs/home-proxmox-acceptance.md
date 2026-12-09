@@ -1,7 +1,9 @@
 # Home Proxmox acceptance plan
 
-Status: updated 2026-10-25; user-run template conversion, scoped token reads and
-seven-check application metadata preflight proven. Real application creation pending.
+Status: direct-client plan refreshed 2026-12-06. Endpoint/template/token observations
+below are historical 2026-10-25 context, not a fresh reachability or permission check.
+Current direct real application creation remains unverified. See the
+[standalone readiness audit](standalone-readiness.md).
 No VM, network, storage or credential modification is authorized by this plan.
 The complete product specification remains VMAnyware.md.
 
@@ -36,11 +38,13 @@ The complete product specification remains VMAnyware.md.
    docs/debian-template.md, with the QEMU guest agent installed and enabled in
    the image and enabled in Proxmox. The production readiness executor requires
    guest-agent network/exec support; a Cloud-Init drive alone is insufficient.
-5. Inspect that exact image's default-user settings before using the optional
-   imageDefaultUser attestation. Verify generated seed semantics. Do not install
+5. Inspect that exact image's default-user settings and generated seed semantics.
+   The direct creation review requires explicit image/Cloud-Init compatibility,
+   guest-agent service preparation, a locked default-user password and no inherited
+   authorized keys. Do not infer these from a Cloud-Init drive. Do not install
    a per-clone static snippet that bypasses the production configuration path.
-6. Record a catalog revision, image hash, storage content/capability and resource
-   limits. Start with 2 vCPUs, 2048 MiB RAM and a 12 GiB disk if image size permits.
+6. Record the immutable local definition hash, observed creation-plan hash, image
+   hash, storage content/capability and resource limits. Start with 2 vCPUs, 2048 MiB RAM and a 12 GiB disk if image size permits.
 7. Derive write ACLs from the actual fixed API calls and installed Proxmox schema.
    Verify both user and privilege-separated token grants. Scope them to the
    approved template, disposable targets, storage and required network resources.
@@ -48,8 +52,12 @@ The complete product specification remains VMAnyware.md.
 
 ## Execution and acceptance evidence
 
-Run through the actual application API/worker and client, retaining operation IDs,
-artifact versions and sanitized results. Manual qm commands prove preparation only.
+Run through the actual installed DirectApp and its native Proxmox commands,
+retaining operation IDs,
+artifact hashes/versions and sanitized results. No VMAnyware service is required.
+Use the guided foreground workflow and retained Action history; accepted Proxmox
+jobs can continue while the app is absent, but the app does not promise autonomous
+next-step dispatch. Manual qm commands prove preparation only.
 Each mutation stage requires explicit approval of its exact targets and operations.
 
 | Stage | Required evidence |
@@ -62,7 +70,7 @@ Each mutation stage requires explicit approval of its exact targets and operatio
 | Restore | Write an owned guest marker, snapshot, change marker, shut down, explicitly approve data loss, restore, boot and verify original marker |
 | Delete | Explicit volume/data-loss scope, completed task and independent VM/owned-volume absence; saved definition retained |
 | Recreate | Fresh unused target, same retained definition, new instance identity, clean readiness and fresh SSH trust verification |
-| Recovery | Restart control plane with retained operations, no duplicate provider mutations, inspect saved status; record uncertain outcomes honestly |
+| Recovery | Restart the current app with retained operations, reconnect securely, read/attach the matching task without duplicate mutation, re-review remaining work; record uncertain outcomes honestly |
 | Failures | Safe auth/TLS/unavailability handling; never send destructive negative tests to VM 100 or broaden ACLs to hide failures |
 
 Preserve sanitized evidence and update roadmap rows only for the behavior actually
@@ -81,7 +89,8 @@ preparing the exact template/network/ACL operation proposal.
 
 Reviewed against the public Proxmox API schema on 2026-10-25 and current adapter
 calls. The public schema is not pinned to the installed 9.2.21 server: confirm
-its installed API schema before applying ACLs. These are requirements to review,
+its installed API schema and the current direct native call set before applying
+ACLs. These are historical requirements to review,
 not a verified minimum role or authorization to grant them.
 
 | Production call | Schema privilege or additional condition |

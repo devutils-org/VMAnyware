@@ -1,5 +1,9 @@
 # Interim Phase 0 evidence and remaining risks
 
+Historical report: this page retains earlier server/client evidence and its original
+scope. For the current direct product and unclosed device/provider/release gates,
+use the [standalone readiness audit](standalone-readiness.md).
+
 This is an interim report, not a Phase 0 exit decision. The application is a
 local macOS preparation tool; a complete real-host environment workflow has not
 been demonstrated. See `STATE.md` for current counts and commands.

@@ -328,6 +328,24 @@ pub fn identity_support() -> bool {
 }
 
 #[tauri::command]
+pub async fn app_identity_exists(app: tauri::AppHandle) -> Result<bool, String> {
+    #[cfg(unix)]
+    {
+        use tauri::Manager;
+        tauri::async_runtime::spawn_blocking(move || {
+            app.state::<identity::IdentityStore>().exists()
+        })
+        .await
+        .map_err(|_| "Application SSH identity status unavailable")?
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = app;
+        Err("Application SSH identity is not available on this platform".into())
+    }
+}
+
+#[tauri::command]
 pub async fn create_app_identity(
     app: tauri::AppHandle,
     passphrase: String,
@@ -407,7 +425,8 @@ pub fn system_identity_support() -> bool {
     cfg!(any(
         target_os = "linux",
         target_os = "android",
-        target_os = "macos"
+        target_os = "macos",
+        target_os = "ios"
     ))
 }
 #[tauri::command]
@@ -440,7 +459,12 @@ async fn system_identity_action(
     forget: bool,
     confirmed: bool,
 ) -> Result<serde_json::Value, String> {
-    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios"
+    ))]
     {
         use tauri::Manager;
         let passphrase = passphrase.map(zeroize::Zeroizing::new);
@@ -459,7 +483,12 @@ async fn system_identity_action(
         .await
         .map_err(|_| "System SSH identity unavailable")?
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios"
+    )))]
     {
         let _ = (app, passphrase, forget, confirmed);
         Err("System SSH identity storage is unavailable on this platform".into())
@@ -473,13 +502,23 @@ pub async fn list_system_ssh_identity(
     port: u16,
     username: String,
 ) -> Result<Selection, String> {
-    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios"
+    ))]
     {
         manager
             .list_system_application(window.label(), &host, port, &username)
             .await
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios"
+    )))]
     {
         let _ = (window, manager, host, port, username);
         Err("System SSH identity storage is unavailable on this platform".into())

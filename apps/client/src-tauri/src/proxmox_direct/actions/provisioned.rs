@@ -39,7 +39,7 @@ impl Provisioned {
                 .cloud_init
                 .as_ref()
                 .and_then(|step| cloud_init::network_parts(&step.network))
-                .is_some_and(|(mac, _, _)| mac == self.network.mac)
+                .is_some_and(|network| network.mac == self.network.mac)
     }
 }
 impl DirectProxmox {

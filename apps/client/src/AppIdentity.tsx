@@ -1,80 +1,94 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { systemRemembered, setSystemRemembered } from "./keychainPreference";
+import { Icon } from "./icons";
 
 type PublicIdentity = { publicKey: string; fingerprint: string };
 export function AppIdentity({ disabled, onUse, onVault, open = false }: { disabled: boolean; onUse?: (publicKey: string) => void; onVault?: (action: "remember" | "unlock" | "forget") => void; open?: boolean }) {
   const [supported, setSupported] = useState(false), [systemSupported, setSystemSupported] = useState(false);
-  const [rememberConsent, setRememberConsent] = useState(false), [forgetConsent, setForgetConsent] = useState(false), [notice, setNotice] = useState("");
+  const [exists, setExists] = useState<boolean | null>(null), [statusError, setStatusError] = useState("");
+  // A local hint, never a substitute for the native key store's verification.
+  const [remembered, setRemembered] = useState(systemRemembered);
+  const [rememberChoice, setRememberChoice] = useState(systemRemembered);
+  const [notice, setNotice] = useState("");
   const [passphrase, setPassphrase] = useState(""), [confirmation, setConfirmation] = useState("");
   const [identity, setIdentity] = useState<PublicIdentity | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const generation = useRef(0);
   useEffect(() => {
     let active = true;
-    void invoke<boolean>("identity_support").then(value => { if (active) setSupported(value); }).catch(() => {});
+    void invoke<boolean>("identity_support").then(value => { if (active) { setSupported(value); if (value) void checkStatus(); } }).catch(() => {});
     void invoke<boolean>("system_identity_support").then(value => { if (active) setSystemSupported(value); }).catch(() => {});
     return () => { active = false; generation.current++; };
   }, []);
-  async function read(create: boolean) {
-    if (disabled || busy) return;
+  async function checkStatus() {
+    const current = generation.current;
+    setStatusError("");
+    try { const present = await invoke<boolean>("app_identity_exists"); if (generation.current === current) setExists(present); }
+    catch { if (generation.current === current) { setExists(null); setStatusError("Cannot check this device's SSH key. Retry before creating or unlocking a key."); } }
+  }
+  async function read(event: FormEvent) {
+    event.preventDefault();
+    if (disabled || busy || exists === null) return;
+    const create = !exists;
     if (create && passphrase !== confirmation) { setError("The passphrases must match."); return; }
-    const current = ++generation.current;
-    const secret = passphrase;
-    setPassphrase(""); setConfirmation(""); setIdentity(null); setBusy(true); setError(""); setNotice(""); setRememberConsent(false); setForgetConsent(false);
+    const current = ++generation.current, secret = passphrase;
+    setPassphrase(""); setConfirmation(""); setIdentity(null); setBusy(true); setError(""); setNotice(""); setRememberChoice(remembered);
     try {
       const result = await invoke<PublicIdentity>(create ? "create_app_identity" : "unlock_app_identity", { passphrase: secret });
-      if (generation.current === current) setIdentity(result);
-    } catch (failure) { if (generation.current === current) setError(typeof failure === "string" ? failure : "SSH identity unavailable."); }
-    finally { if (generation.current === current) setBusy(false); }
+      if (generation.current === current) { setIdentity(result); setExists(true); }
+    } catch (failure) {
+      if (generation.current === current) { setError(typeof failure === "string" ? failure : "SSH identity unavailable."); if (create) void checkStatus(); }
+    } finally { if (generation.current === current) setBusy(false); }
   }
   async function vault(action: "remember" | "unlock" | "forget") {
-    if (disabled || busy || (action === "remember" && (!rememberConsent || passphrase.length < 16)) || (action === "forget" && !forgetConsent)) return;
+    if (disabled || busy || !exists || (action === "remember" && (!rememberChoice || passphrase.length < 16))
+      || (action === "forget" && (rememberChoice || !remembered)) || (action === "unlock" && (!remembered || !rememberChoice))) return;
     const current = ++generation.current, secret = passphrase;
-    setPassphrase(""); setConfirmation(""); setRememberConsent(false); setForgetConsent(false); setIdentity(null); setNotice(""); setError(""); setBusy(true);
+    setPassphrase(""); setConfirmation(""); setIdentity(null); setNotice(""); setError(""); setBusy(true);
     try {
       if (action === "forget") {
         await invoke("forget_app_identity", { confirmed: true });
-        if (generation.current === current) { setNotice("Saved unlock secret forgotten. The encrypted SSH key is unchanged; keep its passphrase."); onVault?.("forget"); }
+        if (generation.current === current) { setRemembered(false); setRememberChoice(false); setSystemRemembered(false); setNotice("Saved passphrase removed. Your SSH key is kept; use its passphrase to unlock it."); onVault?.("forget"); }
       } else {
         const result = action === "remember" ? await invoke<PublicIdentity>("remember_app_identity", { passphrase: secret, confirmed: true }) : await invoke<PublicIdentity>("unlock_system_app_identity");
-        if (generation.current === current) { setIdentity(result); onVault?.(action); setNotice(action === "remember" ? "Unlock secret saved in the system key store." : "Identity unlocked using the system key store."); }
+        if (generation.current === current) {
+          setIdentity(result); setRemembered(true); setRememberChoice(true); setSystemRemembered(true); onVault?.(action);
+          setNotice(action === "remember" ? "Passphrase saved securely on this device." : "Key unlocked with the saved passphrase.");
+        }
       }
-    } catch { if (generation.current === current) setError("System key store unavailable or unable to open this identity. Retry the read, use the passphrase, or explicitly forget the saved secret before saving again."); }
-    finally { if (generation.current === current) setBusy(false); }
+    } catch {
+      if (generation.current === current) {
+        if (action === "unlock") { setRemembered(false); setRememberChoice(false); setSystemRemembered(false); onVault?.("forget"); }
+        else setRememberChoice(remembered);
+        setError("The secure key store could not complete this action. Use your key passphrase to unlock manually, or retry the setting.");
+      }
+    } finally { if (generation.current === current) setBusy(false); }
   }
-  function unlock(event: FormEvent) { event.preventDefault(); void read(false); }
   if (!supported) return null;
-  return <details className="app-identity" open={open || undefined}>
-    <summary>Use an application SSH key</summary>
-    <p>Create once, then unlock the same key after reopening the app. Keep the passphrase: it cannot be recovered. The private key is stored encrypted on this device; only its public key goes into the VM definition.</p>
-    <p>Device migration and key backup are not available yet. Keep another public key authorized if you need independent access.</p>
-    <form onSubmit={unlock}>
-      <fieldset disabled={disabled || busy}>
-        <label htmlFor="identity-passphrase">SSH key passphrase (at least 16 characters)</label>
+  const content = <>
+    {exists === null ? <div>{statusError ? <><p role="alert" className="error">{statusError}</p><button type="button" onClick={() => void checkStatus()}>Retry key status</button></> : <p role="status">Checking this device's SSH key…</p>}</div> : <>
+      <div className="identity-presence"><Icon name="key" size={20} /><div><strong>{exists ? "Key saved on this device" : "Create your device key"}</strong><p>{exists ? "One application key belongs to this device. Unlock it to view its public key and fingerprint." : "Your other devices have their own keys. This key will be encrypted with the passphrase below."}</p></div></div>
+      <form onSubmit={event => void read(event)} className="identity-unlock"><fieldset disabled={disabled || busy}>
+        <label htmlFor="identity-passphrase">{exists ? "Key passphrase" : "Choose a passphrase (at least 16 characters)"}</label>
         <input id="identity-passphrase" type="password" minLength={16} maxLength={1024} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={passphrase} onChange={event => setPassphrase(event.target.value)} required />
-        <button type="submit">Unlock existing SSH identity</button>
-        <label htmlFor="identity-confirmation">Repeat passphrase to create a new identity</label>
-        <input id="identity-confirmation" type="password" maxLength={1024} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={confirmation} onChange={event => setConfirmation(event.target.value)} />
-        <button type="button" disabled={passphrase.length < 16 || passphrase !== confirmation} onClick={() => read(true)}>Create encrypted SSH identity</button>
-      </fieldset>
-    </form>
-    {systemSupported && <fieldset disabled={disabled || busy} className="identity-vault">
-      <legend>System key store</legend>
-      <p>Optionally protect this key's unlock passphrase with the operating system key store (Linux Secret Service, Android Keystore or macOS Keychain). The SSH key remains encrypted in application storage. Access depends on this device and key store; keep the passphrase for recovery.</p>
-      <label><input id="remember-identity-consent" type="checkbox" checked={rememberConsent} onChange={event => setRememberConsent(event.target.checked)} /> Save the entered passphrase for this application SSH identity.</label>
-      <button type="button" disabled={!rememberConsent || passphrase.length < 16} onClick={() => vault("remember")}>Remember SSH unlock secret</button>
-      <button type="button" onClick={() => vault("unlock")}>Unlock using system key store</button>
-      <label><input id="forget-identity-consent" type="checkbox" checked={forgetConsent} onChange={event => setForgetConsent(event.target.checked)} /> Forget only this identity's saved unlock secret.</label>
-      <button type="button" disabled={!forgetConsent} onClick={() => vault("forget")}>Forget saved SSH unlock secret</button>
-    </fieldset>}
-    {notice && <p role="status">{notice}</p>}
-    {busy && <p role="status">Opening the encrypted SSH identity…</p>}
-    {identity && <>
-      <p>SSH identity: <code>{identity.fingerprint}</code></p>
-      <label htmlFor="identity-public-key">Application public key</label>
-      <textarea id="identity-public-key" readOnly value={identity.publicKey} spellCheck={false} />
-      {onUse && <button type="button" disabled={disabled || busy} onClick={() => onUse(identity.publicKey)}>Add this public key to the definition</button>}
+        {!exists && <><label htmlFor="identity-confirmation">Repeat passphrase</label><input id="identity-confirmation" type="password" maxLength={1024} autoComplete="off" value={confirmation} onChange={event => setConfirmation(event.target.value)} /><p className="hint">Keep your passphrase: it cannot be recovered.</p></>}
+        <div className="identity-actions"><button type="submit" disabled={passphrase.length < 16 || (!exists && passphrase !== confirmation)}><Icon name="key" />{exists ? "Unlock with passphrase" : "Create SSH key"}</button></div>
+      </fieldset></form>
+      {systemSupported && exists && <details className="identity-vault"><summary>Identity settings</summary><fieldset disabled={disabled || busy}>
+        <label className="check"><input id="remember-identity-consent" type="checkbox" checked={rememberChoice} onChange={event => setRememberChoice(event.target.checked)} />Remember this key's passphrase on this device</label>
+        <p className="hint">{rememberChoice !== remembered ? (rememberChoice ? "Enter the key passphrase above, then save it securely." : "Apply to remove only the saved passphrase. Your SSH key is kept.") : "The system key store protects the saved passphrase. Keep a copy in your password manager."}</p>
+        <div className="identity-actions">
+          {rememberChoice !== remembered && <button type="button" className={rememberChoice ? "primary" : "danger"} disabled={rememberChoice && passphrase.length < 16} onClick={() => void vault(rememberChoice ? "remember" : "forget")}>{rememberChoice ? "Save passphrase" : "Forget passphrase"}</button>}
+          <button type="button" disabled={!remembered || !rememberChoice} onClick={() => void vault("unlock")}><Icon name="key" />Unlock with saved passphrase</button>
+        </div>
+      </fieldset></details>}
+      {notice && <p role="status">{notice}</p>}
+      {busy && <p role="status">Opening the encrypted SSH key…</p>}
+      {identity && <div className="identity-public"><p className="mono">{identity.fingerprint}</p><label htmlFor="identity-public-key">Application public key</label><textarea id="identity-public-key" readOnly value={identity.publicKey} spellCheck={false} />{onUse && <button type="button" disabled={disabled || busy} onClick={() => onUse(identity.publicKey)}>Add this public key to the definition</button>}</div>}
+      <details className="identity-help"><summary>About this key</summary><p>Your private key is encrypted on this device. Authorize its public key on your servers. The Mac and iPhone use separate application keys.</p><p>Creating another key cannot overwrite this one. Device migration and key backup are not available yet. Keep another public key authorized if you need independent access.</p></details>
+      {error && <p role="alert" className="error">{error}</p>}
     </>}
-    {error && <p role="alert" className="error">{error}</p>}
-  </details>;
+  </>;
+  return open ? <section className="app-identity">{content}</section> : <details className="app-identity"><summary>Use an application SSH key</summary>{content}</details>;
 }

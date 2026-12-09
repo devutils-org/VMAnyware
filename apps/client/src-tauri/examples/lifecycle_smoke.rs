@@ -232,6 +232,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             runtime_platform,
             ssh::identity_support,
+            ssh::app_identity_exists,
             ssh::system_identity_support,
             ssh::remember_app_identity,
             ssh::unlock_system_app_identity,

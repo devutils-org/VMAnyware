@@ -16,18 +16,23 @@ use security_framework_sys::{
 };
 use zeroize::Zeroizing;
 
-const SERVICE: &str = "dev.vmanyware.client.proxmox-token.v1";
 // The SDK exports this key, but security-framework-sys 2.17 omits its binding.
 unsafe extern "C" {
     static kSecAttrAccessible: core_foundation::string::CFStringRef;
 }
-pub(super) struct IosStore;
-
-fn options(account: &str) -> PasswordOptions {
-    let mut options = PasswordOptions::new_generic_password(SERVICE, account);
-    options.set_access_synchronized(Some(false));
-    options.use_protected_keychain();
-    options
+pub(crate) struct IosStore {
+    service: &'static str,
+}
+impl IosStore {
+    pub(crate) fn new(service: &'static str) -> Self {
+        Self { service }
+    }
+    fn options(&self, account: &str) -> PasswordOptions {
+        let mut options = PasswordOptions::new_generic_password(self.service, account);
+        options.set_access_synchronized(Some(false));
+        options.use_protected_keychain();
+        options
+    }
 }
 
 fn error(code: i32) -> StoreError {
@@ -40,7 +45,7 @@ fn error(code: i32) -> StoreError {
 
 impl Store for IosStore {
     fn read(&mut self, account: &str) -> Result<Zeroizing<Vec<u8>>, StoreError> {
-        passwords::generic_password(options(account))
+        passwords::generic_password(self.options(account))
             .map(Zeroizing::new)
             .map_err(|err| error(err.code()))
     }
@@ -68,7 +73,7 @@ impl Store for IosStore {
                 ),
                 (
                     CFString::wrap_under_get_rule(kSecAttrService),
-                    CFString::from(SERVICE).into_CFType(),
+                    CFString::from(self.service).into_CFType(),
                 ),
                 (
                     CFString::wrap_under_get_rule(kSecAttrAccount),
@@ -102,7 +107,7 @@ impl Store for IosStore {
         }
     }
     fn delete(&mut self, account: &str) -> Result<(), StoreError> {
-        passwords::delete_generic_password_options(options(account))
+        passwords::delete_generic_password_options(self.options(account))
             .map_err(|err| error(err.code()))
     }
 }

@@ -1,3 +1,6 @@
+import { Icon } from "./icons";
+import { RecreationLineage, type RecreationSource } from "./RecreationLineage";
+import { CreationRecovery } from "./CreationRecovery";
 import { CreationWorkflow, manualWorkflowAvailable, type WorkflowEvidence } from "./CreationWorkflow";
 import { CreationCompletion, type ProvisioningEvidence } from "./CreationCompletion";
 import type { PackageStage } from "./CreationPackages";
@@ -9,7 +12,7 @@ import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
 import { invoke } from "@tauri-apps/api/core";
 
 export type DirectActionRequest = { target: { node: string; vmid: number; type: "qemu" | "lxc" }; action: "start" | "shutdown" | "snapshot" | "restore"; snapshotName?: string; snapshot?: { name: string; description: string } };
-type Operation = WorkflowEvidence & ProvisioningEvidence & { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage } & Omit<DirectActionRequest, "snapshot" | "action"> & { action: DirectActionRequest["action"] | "create"; id: string; endpoint: string; name: string; phase: "review" | "submitting" | "running" | "cloned" | "resources_configured" | "disk_configured" | "cloud_init_configured" | "provisioned" | "succeeded" | "failed" | "uncertain" | "cancelled" | "acknowledged"; createdAt: number; expiresAt: number; upid: string | null; note: string; snapshot?: { request: { name: string; description: string }; power: string }; restore?: { snapshot: { name: string; description: string; createdAt: number } }; creation?: { instanceId: string; planHash: string; inputs?: { request: { templateVmid: number } } } };
+type Operation = WorkflowEvidence & ProvisioningEvidence & { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage } & Omit<DirectActionRequest, "snapshot" | "action"> & { action: DirectActionRequest["action"] | "create"; creationConfirmed?: boolean; id: string; endpoint: string; name: string; phase: "review" | "submitting" | "running" | "cloned" | "resources_configured" | "disk_configured" | "cloud_init_configured" | "provisioned" | "succeeded" | "failed" | "uncertain" | "cancelled" | "acknowledged"; createdAt: number; expiresAt: number; upid: string | null; note: string; snapshot?: { request: { name: string; description: string }; power: string }; restore?: { snapshot: { name: string; description: string; createdAt: number } }; creation?: { canonicalYaml?: string; instanceId: string; planHash: string; inputs?: { recreationSource?: RecreationSource | null; request: { templateVmid: number } } } };
 const terminal = (operation: Operation) => ["provisioned", "succeeded", "failed", "cancelled", "acknowledged"].includes(operation.phase);
 const actionLabel = (action: Operation["action"]) => action === "create" ? "Create environment" : action === "start" ? "Start" : action === "snapshot" ? "Create snapshot of" : action === "restore" ? "Restore" : "Shut down";
 
@@ -18,6 +21,8 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
   const [working, setWorking] = useState(false), [error, setError] = useState("");
   const [lossAccepted, setLossAccepted] = useState(false);
   const [clearConfirmed, setClearConfirmed] = useState(false);
+  const [reading, setReading] = useState<Set<string>>(new Set());
+  const pendingReads = useRef(new Set<string>());
   const dialog = useRef<HTMLDialogElement>(null), epoch = useRef(0), busy = useRef(false);
   const callbacks = useRef({ onClose, onSettled }); callbacks.current = { onClose, onSettled };
 
@@ -61,6 +66,11 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
   }, [review]);
 
   async function inspect(operation: Operation) {
+    const key = `${connectionId}:${operation.id}`;
+    // The ref closes the gap before React renders the disabled button.
+    if (busy.current || pendingReads.current.has(key)) return;
+    pendingReads.current.add(key);
+    setReading(new Set(pendingReads.current));
     const current = epoch.current;
     try {
       const next = await invoke<Operation>("read_proxmox_action", { connectionId, operationId: operation.id });
@@ -68,6 +78,10 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
       update(next); setError("");
       if (!terminal(operation) && terminal(next)) callbacks.current.onSettled();
     } catch (reason) { if (epoch.current === current) setError(String(reason)); }
+    finally {
+      pendingReads.current.delete(key);
+      setReading(new Set(pendingReads.current));
+    }
   }
 
   useEffect(() => {
@@ -133,9 +147,9 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
     finally { busy.current = false; setWorking(false); }
   }
 
-  return <section className="panel direct-actions" aria-label="Action history">
-    <header className="panel-header"><h2>Action history</h2><button type="button" onClick={() => void loadHistory()} disabled={working}>Refresh history</button></header>
-    <div className="panel-body">
+  return <section className="panel direct-actions" aria-label="Activity">
+    <header className="panel-header"><h2>Activity</h2><button type="button" className="icon" aria-label="Refresh history" title="Refresh activity" onClick={() => void loadHistory()} disabled={working}><Icon name="refresh" /><span className="sr-only">Refresh history</span></button></header>
+    <div className="panel-body"><p className="section-description">Track actions requested from this device: creation, power changes and snapshots. Unfinished actions stay here so you can check their outcome.</p>
       {working && !review && <p role="status">Preparing or updating the action…</p>}
       {error && <p role="alert" className="error">{error}</p>}
       {!operations.length && <p>No recorded actions for this Proxmox server on this device.</p>}
@@ -143,16 +157,18 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
         <h3>{actionLabel(operation.action)} {operation.name || `machine ${operation.target.vmid}`}</h3>
         <p className="mono">{operation.target.node} · {operation.target.vmid} · {new Date(operation.createdAt * 1000).toLocaleString()}</p>
         {operation.creation && <p className="mono">Instance {operation.creation.instanceId} · plan {operation.creation.planHash}</p>}
+        {operation.creation?.inputs?.recreationSource && <RecreationLineage source={operation.creation.inputs.recreationSource} />}
         {operation.restore && <p>Restore snapshot: <strong>{operation.restore.snapshot.name}</strong></p>}
         {operation.snapshot && <p>Snapshot: <strong>{operation.snapshot.request.name}</strong> · {operation.snapshot.request.description || "No description"}</p>}
         <p><strong>{operation.phase.replace(/_/g," ")}</strong> · {operation.note}</p>
-        {!terminal(operation) && operation.workflow?.phase !== "active" && operation.phase !== "review" && <button type="button" disabled={working} onClick={() => void inspect(operation)}>Read task status</button>}
+        {!terminal(operation) && operation.workflow?.phase !== "active" && operation.phase !== "review" && <button type="button" disabled={working || reading.has(`${connectionId}:${operation.id}`)} aria-busy={reading.has(`${connectionId}:${operation.id}`)} onClick={() => void inspect(operation)}>Read task status</button>}
         {operation.phase === "review" && operation.workflow?.phase !== "active" && <button type="button" disabled={working} onClick={async () => {
           try { update(await invoke<Operation>("cancel_proxmox_action", { connectionId, operationId: operation.id })); }
           catch (reason) { setError(String(reason)); }
         }}>Cancel unsubmitted review</button>}
         {operation.phase === "uncertain" && !operation.upid && <TaskAttachment operation={operation} disabled={working} onAttach={attach} />}
         {operation.phase === "uncertain" && <UnknownOutcome operation={operation} disabled={working} onAcknowledge={acknowledge} />}
+        {operation.action === "create" && operation.creationConfirmed && operation.phase !== "provisioned" && <CreationRecovery operation={operation} connectionId={connectionId} />}
         {operation.phase === "provisioned" && <CreationCompletion operation={operation} connectionId={connectionId} onUpdate={update} />}
         {operation.action === "create" && !terminal(operation) && <CreationWorkflow operation={operation} connectionId={connectionId} onUpdate={update} />}
         {operation.action === "create" && manualWorkflowAvailable(operation) && <details className="manual-provisioning"><summary>Manual stage controls and recovery</summary>
@@ -163,7 +179,7 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
         {operation.upid && <details><summary>{operation.action === "create" ? "Clone task details" : "Task details"}</summary><p className="mono">{operation.upid}</p><p className="hint">Historical task result; refresh the machine list to see its current state.</p></details>}
       </article>)}
       {operations.some(terminal) && <details><summary>History settings</summary><form onSubmit={clearHistory}>
-        <label className="check"><input type="checkbox" checked={clearConfirmed} onChange={event => setClearConfirmed(event.target.checked)} disabled={working} />Clear provisioned, completed, failed, cancelled and acknowledged records for this server from this device, while saved environments and their original definitions remain retained. Unfinished actions will be kept.</label>
+        <label className="check"><input type="checkbox" checked={clearConfirmed} onChange={event => setClearConfirmed(event.target.checked)} disabled={working} />Clear provisioned, completed, failed, cancelled and acknowledged records for this server from this device, while saved environments and their original definitions remain retained. Unfinished actions and all dispatched incomplete creations, including failed or acknowledged ones, will be kept for recovery.</label>
         <button type="submit" disabled={!clearConfirmed || working}>Clear completed history</button>
       </form></details>}
     </div>

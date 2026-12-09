@@ -1,3 +1,4 @@
+import { FirmwareInfo, type Firmware } from "./FirmwareInfo";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -8,7 +9,7 @@ export type Workflow = {
   effects: {
     endpoint: string; target: { node: string; vmid: number }; instanceId: string;
     definitionName: string; definitionHash: string; planHash: string; templateVmid: number;
-    storage: string; bridge: string; diskDevice: string; cloudInitDevice: string;
+    firmware?: Firmware | null; storage: string; bridge: string; vlanTag?: number | null; diskDevice: string; cloudInitDevice: string;
     guestUser: string; cpu: number; memoryMiB: number; diskGiB: number;
     publicKeys: string[]; packages: string[]; snapshotName: string | null; maxCloudInitChecks: number;
   };
@@ -76,10 +77,11 @@ export function CreationWorkflow<T extends WorkflowOperation>({ operation, conne
       {flow.phase === "review" && effects && <>
         <p>Already verified stages are preserved. This approval covers the remaining effects of this plan.</p>
         <p>{effects.endpoint} · {effects.target.node} / {effects.target.vmid} · {effects.definitionName}</p>
+        <FirmwareInfo firmware={effects.firmware} />
         <ol>
           <li>Full-clone template {effects.templateVmid} to this instance if not already cloned. Allocate storage on {effects.storage}.</li>
           <li>Set {effects.cpu} CPU cores, {effects.memoryMiB} MiB memory without ballooning; expand {effects.diskDevice} to {effects.diskGiB} GiB without shrinking.</li>
-          <li>Configure one VirtIO interface on {effects.bridge}, retaining the MAC/firewall setting or creating a local MAC with firewall enabled. Use DHCP IPv4 and NoCloud on {effects.cloudInitDevice}; apply the public keys below. Clear custom seed, password, user and DNS overrides, and disable automatic package upgrades.</li>
+          <li>Configure one supported primary interface on {effects.bridge} · {effects.vlanTag ? `VLAN ${effects.vlanTag}` : "No VLAN tag"}, retaining the model/MAC/firewall setting or creating a VirtIO local MAC with firewall enabled. An inherited access tag must match. Use DHCP IPv4 and NoCloud on {effects.cloudInitDevice}; apply the public keys below. Clear custom seed, password, user and DNS overrides, and disable automatic package upgrades.</li>
           <li>Inspect previews, regenerate the attached seed once, verify it, then start this owned guest once.</li>
           <li>Wait up to five minutes for guest network/agent and clean Cloud-Init, with up to {effects.maxCloudInitChecks} fixed read-only status commands. Refresh package repository metadata, install or update the declared Debian packages and their dependencies once, then separately verify installed state. Empty declarations require no package process.</li>
           <li>{effects.snapshotName ? `Create and independently verify disk-only snapshot ${effects.snapshotName}. No RAM is included.` : "No provisioning snapshot is requested by this definition."} Observe the final owned running configuration and MAC-bound IPv4.</li>

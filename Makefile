@@ -1,4 +1,4 @@
-.PHONY: doctor install-client dev web server check check-client check-rust check-server check-ssh check-terminal-webkit check-terminal-native check-instances-browser check-lifecycle-native check-linux-server check-linux-client
+.PHONY: doctor install-client dev ios-iphone web server check check-client check-rust check-server check-ssh check-terminal-webkit check-terminal-native check-proxmox-direct-native check-proxmox-direct-native-restart check-proxmox-direct-native-creation check-instances-browser check-lifecycle-native check-linux-server check-linux-client
 
 .DEFAULT_GOAL := doctor
 
@@ -10,6 +10,10 @@ install-client:
 
 dev:
 	npm --prefix apps/client run tauri dev
+
+# Build embedded iPhone assets and keep the Tauri/Xcode bridge available.
+ios-iphone:
+	CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 npm --prefix apps/client run tauri -- ios build --debug --target aarch64 --open
 
 web:
 	npm --prefix apps/client run dev
@@ -42,6 +46,24 @@ check-terminal-webkit: check-client
 check-terminal-native: check-client
 	cargo build --locked --release -p vmanyware-client --example terminal_smoke --features tauri/custom-protocol
 	node experiments/terminal-native/check.mjs
+
+# Opt-in current DirectApp + production Tauri IPC + owned HTTPS, macOS GUI required.
+check-proxmox-direct-native:
+	npm --prefix apps/client run build
+	CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked -p vmanyware-client --example direct_smoke --features tauri/custom-protocol
+	node experiments/proxmox-direct-native/check.mjs
+
+# Opt-in actual process restart with an independently owned simulated provider.
+check-proxmox-direct-native-restart:
+	npm --prefix apps/client run build
+	CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked -p vmanyware-client --example direct_smoke --features tauri/custom-protocol
+	node experiments/proxmox-direct-native/restart.mjs
+
+# Opt-in current native definition/clone/configuration journey with an owned peer.
+check-proxmox-direct-native-creation:
+	npm --prefix apps/client run build
+	CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked -p vmanyware-client --example creation_smoke --features tauri/custom-protocol
+	node experiments/proxmox-direct-native/creation.mjs
 
 check-rust:
 	cargo fmt --all -- --check

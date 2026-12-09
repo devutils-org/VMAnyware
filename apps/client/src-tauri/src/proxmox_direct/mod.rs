@@ -6,6 +6,14 @@ use std::{sync::Mutex, time::Duration};
 const INVALID: &str = "Enter a Proxmox HTTPS address, token ID (user@realm!name), token secret and, if needed, a trusted public CA certificate.";
 const STALE: &str = "This Proxmox connection has closed. Connect again.";
 const LIMIT: usize = 2 * 1024 * 1024;
+
+// Only the documented virtual console is supported; never accept host serial paths.
+fn unsupported_serial_console(config: &serde_json::Map<String, serde_json::Value>) -> bool {
+    config.iter().any(|(key, value)| {
+        key.starts_with("serial") && (key != "serial0" || value.as_str() != Some("socket"))
+    })
+}
+
 pub(crate) mod actions;
 pub(crate) mod credentials;
 pub(crate) mod provisioning;

@@ -133,6 +133,31 @@ pub struct Review {
     execution_enabled: bool,
 }
 impl Review {
+    pub(super) fn observation(
+        source: &Operation,
+        scope: Scope,
+        launch: &str,
+        connection: u64,
+    ) -> Result<Self, String> {
+        let observed_at = now();
+        let review = Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            instance_id: source.creation.as_ref().ok_or(INVALID)?.instance_id.clone(),
+            endpoint: source.endpoint.clone(),
+            target: source.target.clone(),
+            scope,
+            observed_at,
+            expires_at: observed_at + 120,
+            launch: launch.into(),
+            connection,
+            execution_enabled: false,
+        };
+        if !review.valid(source) {
+            return Err(INVALID.into());
+        }
+        Ok(review)
+    }
+
     pub(super) fn valid(&self, source: &Operation) -> bool {
         uuid::Uuid::parse_str(&self.id).is_ok()
             && !self.execution_enabled
@@ -173,6 +198,9 @@ fn identity(value: &Value, source: &Operation, live: bool) -> Result<(), String>
     {
         return Err("The retained VM or snapshot identity is unverified, locked or incomplete. No deletion review was saved.".into());
     }
+    if crate::proxmox_direct::unsupported_serial_console(object) {
+        return Err("Serial devices require separate cleanup support unless only a virtual serial0 socket console is configured.".into());
+    }
     if live {
         let protected = match object.get("protection") {
             None => false,
@@ -185,7 +213,7 @@ fn identity(value: &Value, source: &Operation, live: bool) -> Result<(), String>
         }
         if object.keys().any(|key| {
             ["args", "hookscript", "ivshmem"].contains(&key.as_str())
-                || ["hostpci", "usb", "serial", "parallel", "virtiofs"]
+                || ["hostpci", "usb", "parallel", "virtiofs"]
                     .iter()
                     .any(|prefix| key.starts_with(prefix))
         }) {
@@ -355,7 +383,7 @@ impl Provider {
             },
         })
     }
-    async fn review_deletion(&self, source: &Operation) -> Result<Scope, String> {
+    pub(super) async fn review_deletion(&self, source: &Operation) -> Result<Scope, String> {
         tokio::time::timeout(std::time::Duration::from_secs(20),async {
             let vmid=source.target.vmid.to_string();
             let path=["nodes",&source.target.node,"qemu",&vmid,"config"];
@@ -389,16 +417,15 @@ impl DirectProxmox {
         let endpoint = provider.endpoint.to_string();
         let check = uuid::Uuid::new_v4().to_string();
         let (source, blocked) = self.journal.access(|saved| {
-            let vmid = saved
+            let selected = saved
                 .environments
                 .iter()
                 .find(|r| r.source.endpoint == endpoint && r.instance_id() == instance)
-                .ok_or(INVALID)?
-                .source
-                .target
-                .vmid;
+                .ok_or(INVALID)?;
+            let vmid = selected.source.target.vmid;
+            let excluded = selected.cleanup_operation();
             let conflict = saved.operations.iter().any(|op| {
-                op.endpoint == endpoint && op.target.vmid == vmid && !op.phase.terminal()
+                op.endpoint == endpoint && op.target.vmid == vmid && Some(op.id.as_str()) != excluded && environments::unfinished(op, &saved.environments)
             });
             let record = saved
                 .environments
@@ -413,14 +440,20 @@ impl DirectProxmox {
         let result = if blocked {
             Err("This VM has an unfinished local action. Read its status before reviewing deletion.".into())
         } else {
-            provider.review_deletion(&source).await
+            provider.review_cleanup_or_completed(&source).await
         };
         self.provider(connection)?;
         self.journal.access(|saved| {
+            let excluded = saved
+                .environments
+                .iter()
+                .find(|r| r.source.endpoint == endpoint && r.instance_id() == instance)
+                .and_then(|r| r.cleanup_operation());
             let conflict = saved.operations.iter().any(|op| {
                 op.endpoint == endpoint
                     && op.target.vmid == source.target.vmid
-                    && !op.phase.terminal()
+                    && Some(op.id.as_str()) != excluded
+                    && environments::unfinished(op, &saved.environments)
             });
             let record = saved
                 .environments

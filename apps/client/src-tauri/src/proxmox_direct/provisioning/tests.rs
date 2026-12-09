@@ -144,3 +144,32 @@ async fn missing_node_stale_connection_and_permissions_never_become_empty_succes
     install(&state, &denied.endpoint, &denied.ca);
     assert!(state.creation_resources(7, "pve").await.is_err());
 }
+
+#[test]
+fn access_vlan_requires_supported_aware_bridge_and_bounded_allowed_membership() {
+    for (kind, aware, vids, tag, accepted) in [
+        ("bridge", true, None, 42, true),
+        ("bridge", true, None, 1, false),
+        ("bridge", true, Some("1 42 100-200"), 1, true),
+        ("bridge", true, Some("1 42 100-200"), 150, true),
+        ("bridge", true, Some("1 42 100-200"), 43, false),
+        ("bridge", false, Some("42"), 42, false),
+        ("OVSBridge", true, Some("42"), 42, false),
+        ("vnet", true, Some("42"), 42, false),
+        ("bridge", true, Some("42 private-field"), 42, false),
+        ("bridge", true, Some("42 200-100"), 42, false),
+        ("bridge", true, Some("42 0-4094"), 42, false),
+        ("bridge", true, Some("042"), 42, false),
+        ("bridge", true, Some("1-4094"), 4094, true),
+        ("bridge", true, Some("1-4094"), 0, false),
+        ("bridge", true, Some("1-4094"), 4095, false),
+    ] {
+        let network: Network = serde_json::from_value(serde_json::json!({"iface":"vmbr0","type":kind,"active":1,"bridge_vlan_aware":aware,"bridge_vids":vids})).unwrap();
+        assert_eq!(network.supports_access_vlan(Some(tag)), accepted);
+        assert!(network.supports_access_vlan(None));
+    }
+    for vids in ["1 ".repeat(257), "1".repeat(4097)] {
+        let network: Network = serde_json::from_value(serde_json::json!({"iface":"vmbr0","type":"bridge","active":1,"bridge_vlan_aware":1,"bridge_vids":vids})).unwrap();
+        assert!(!network.supports_access_vlan(Some(1)));
+    }
+}

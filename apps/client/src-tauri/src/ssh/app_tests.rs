@@ -264,3 +264,74 @@ async fn owned_vault_ssh_selection_checks_host_owner_and_actual_authentication()
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn ios_saved_identity_reads_secret_only_after_host_trust_and_authenticates_once() {
+    struct Memory {
+        secret: zeroize::Zeroizing<Vec<u8>>,
+        reads: Arc<std::sync::atomic::AtomicUsize>,
+    }
+    impl crate::device_secret::Store for Memory {
+        fn read(
+            &mut self,
+            _: &str,
+        ) -> Result<zeroize::Zeroizing<Vec<u8>>, crate::device_secret::StoreError> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            Ok(self.secret.clone())
+        }
+        fn write(
+            &mut self,
+            _: &str,
+            secret: &[u8],
+        ) -> Result<(), crate::device_secret::StoreError> {
+            self.secret = zeroize::Zeroizing::new(secret.to_vec());
+            Ok(())
+        }
+        fn delete(&mut self, _: &str) -> Result<(), crate::device_secret::StoreError> {
+            unreachable!("This SSH fixture never deletes a saved secret")
+        }
+    }
+    let (_root, manager, public, trust) = setup();
+    let fixture = Fixture::start(public).await;
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut memory = Memory {
+        secret: zeroize::Zeroizing::new(Vec::new()),
+        reads: reads.clone(),
+    };
+    let identity = manager.identity.clone().unwrap();
+    identity.remember_ios_with(password(), &mut memory).unwrap();
+    reads.store(0, Ordering::SeqCst);
+    let memory = Arc::new(Mutex::new(memory));
+    let unlock = || {
+        let identity = identity.clone();
+        let memory = memory.clone();
+        Ok(move || identity.signing_ios_with(&mut *memory.lock().unwrap()))
+    };
+    let error = manager
+        .list_application_with_unlock("main", "127.0.0.1", fixture.port, "fixture", unlock())
+        .await
+        .err()
+        .unwrap();
+    assert!(error.contains("host verification"));
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
+    fixture.trust(&trust);
+    let selected = manager
+        .list_application_with_unlock("main", "127.0.0.1", fixture.port, "fixture", unlock())
+        .await
+        .unwrap();
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    assert!(manager
+        .authenticate("other", &selected.id, &selected.identities[0].fingerprint)
+        .await
+        .is_err());
+    let authenticated = manager
+        .authenticate("main", &selected.id, &selected.identities[0].fingerprint)
+        .await
+        .unwrap();
+    assert_eq!(fixture.auth.load(Ordering::SeqCst), 1);
+    assert!(manager
+        .authenticate("main", &selected.id, &selected.identities[0].fingerprint)
+        .await
+        .is_err());
+    drop(authenticated);
+}

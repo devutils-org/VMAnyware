@@ -1,0 +1,5 @@
+# Never enabled by the production capability. Owned direct example only.
+[[permission]]
+identifier = "owned-direct-fixture"
+description = "Allow the owned direct example to inspect its disposable state and report."
+commands.allow = ["smoke_report", "direct_fixture_state"]

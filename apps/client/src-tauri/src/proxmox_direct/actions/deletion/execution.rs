@@ -2,6 +2,7 @@
 use super::*;
 
 mod absence;
+pub(crate) mod reconciliation;
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum DeletePhase {
@@ -30,12 +31,21 @@ pub struct Attempt {
     submitted_at: u64,
     upid: Option<String>,
     retired_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reconciliation: Option<reconciliation::Reconciliation>,
     check: Option<String>,
     #[serde(default)]
     check_launch: Option<String>,
     note: String,
 }
 impl Attempt {
+    pub(in crate::proxmox_direct::actions) fn retirement(&self) -> Option<(&str, u64)> {
+        self.retired().then_some(())?;
+        Some((&self.id, self.retired_at?))
+    }
+    pub(in crate::proxmox_direct::actions) fn retired(&self) -> bool {
+        self.phase == DeletePhase::Deleted
+    }
     pub(in crate::proxmox_direct::actions) fn matches_review(&self, review: &Review) -> bool {
         serde_json::to_value(&self.review).ok() == serde_json::to_value(review).ok()
     }
@@ -62,6 +72,10 @@ impl Attempt {
             ) || self.upid.is_some())
             && ((self.phase == DeletePhase::Deleted) == self.retired_at.is_some())
             && self.retired_at.is_none_or(|at| at >= self.submitted_at)
+            && self
+                .reconciliation
+                .as_ref()
+                .is_none_or(|proof| proof.valid(self))
             && self
                 .check
                 .as_ref()
@@ -136,19 +150,20 @@ impl DirectProxmox {
         provider
             .deletion_inventory(&review.target, &review.scope, false)
             .await?;
-        if provider.review_deletion(&source).await? != review.scope {
+        if provider.review_cleanup_or_completed(&source).await? != review.scope {
             return Err("Deletion scope changed since review. Nothing was submitted.".into());
         }
         self.provider(connection)?;
         let claim = uuid::Uuid::new_v4().to_string();
         let submitted=self.journal.access(|saved|{
-            if saved.operations.iter().any(|op|op.endpoint==endpoint&&op.target.vmid==source.target.vmid&&!op.phase.terminal())
+            let excluded = saved.environments.iter().find(|r|r.source.endpoint==endpoint&&r.instance_id()==instance).and_then(|r|r.cleanup_operation());
+            if saved.operations.iter().any(|op|op.endpoint==endpoint&&op.target.vmid==source.target.vmid&&Some(op.id.as_str())!=excluded&&environments::unfinished(op,&saved.environments))
                 || saved.environments.iter().any(|r|r.source.endpoint==endpoint&&r.source.target.vmid==source.target.vmid&&r.deletion_attempt.as_ref().is_some_and(|a|a.blocks())) {return Err("This VM has an unfinished action or deletion. Read its status first.".into());}
             let record=saved.environments.iter_mut().find(|r|r.source.endpoint==endpoint&&r.instance_id()==instance).ok_or(INVALID)?;
             if let Some(attempt)=&record.deletion_attempt {return Ok(attempt.id==claim);}
             if record.deletion.as_ref().is_none_or(|r|r.id!=review.id||r.expires_at<now()) {return Err("A newer or expired review superseded deletion consent.".into());}
             record.invalidate_observation();
-            record.deletion_attempt=Some(Box::new(Attempt{id:claim.clone(),review,consent,phase:DeletePhase::Submitting,submitted_at:now(),upid:None,retired_at:None,check:None,check_launch:None,note:"Deletion intent saved before its one provider request. No automatic replay is allowed.".into()}));
+            record.deletion_attempt=Some(Box::new(Attempt{id:claim.clone(),review,consent,phase:DeletePhase::Submitting,submitted_at:now(),upid:None,retired_at:None,reconciliation:None,check:None,check_launch:None,note:"Deletion intent saved before its one provider request. No automatic replay is allowed.".into()}));
             Ok(true)
         })?;
         if !submitted {
