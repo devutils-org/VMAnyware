@@ -1,5 +1,39 @@
 # VMAnyware — current state
 
+## 2026-12-09 — TODO.md UI pass: popups, icons, copy and network diagnosis
+
+Claude takes over from Codex after committing its pending work (5e15bea). Scope is the
+user's TODO.md: centered popups instead of inline confirmations, icons, a public-key
+copy button, "noname" as the default server name, the navbar scroll drift and the
+empty guest-network message. No infrastructure, credential or IPC-surface change.
+
+- New shared Modal (native dialog, Escape/backdrop dismissal, focus restoration).
+  Definition removal, trusted-host rename and trusted-host forget now open it, so
+  hidden content no longer shifts sections. Definition Load/Remove carry icons.
+- Unlocked application public key has Copy (Clipboard API, select+copy fallback).
+  Unnamed trusted hosts show "noname".
+- Overview cards show Running (play), Stopped (stop) and Templates icons, mobile too.
+- Navbar drift: html/body no longer scroll; DirectApp resets window/shell scroll
+  drift (shell scroll always, window after input blur/viewport resize). Defensive:
+  the user's exact reproduction was not available and iOS keyboard behavior is
+  untested on device.
+- creation resources now return excludedNetworks (iface/type/active, max 32) so an
+  empty Guest network choice explains itself: nothing returned (likely token
+  visibility: Proxmox filters /nodes/<node>/network for tokens without Sys.Audit;
+  hypothesis: listing needs SDN.Audit on /sdn/zones/localnetwork/vmbr0, while the
+  current VMAnywareBridge role grants only SDN.Use) vs inactive or non-bridge
+  interfaces. Hypothesis not verified on the real Proxmox.
+
+Verification PASS: provisioning Rust tests (5, incl. new excluded-network asserts),
+strict lib Clippy, rustfmt, TypeScript/Vite build, WebKit journeys keys, definitions,
+inventory, inventory-groups, creation-resources, creation-plan at 390/1440px with
+new popup/copy assertions. Screenshots: ignored .lab/ui-todo-popups. Not rebuilt or
+installed as the Mac app; no iPhone run.
+
+Next task: user verifies the token's effective permissions on
+/sdn/zones/localnetwork/vmbr0 (read-only pveum query) and decides whether to add
+SDN.Audit; then rebuild Mac/iPhone and check the scroll drift on device.
+
 ## 2026-12-09 — Device key state, friendly host names and availability audit
 
 User requests hiding creation for existing SSH keys, friendlier server names, one

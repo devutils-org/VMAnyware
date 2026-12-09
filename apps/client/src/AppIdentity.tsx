@@ -12,7 +12,9 @@ export function AppIdentity({ disabled, onUse, onVault, open = false }: { disabl
   const [rememberChoice, setRememberChoice] = useState(systemRemembered);
   const [notice, setNotice] = useState("");
   const [passphrase, setPassphrase] = useState(""), [confirmation, setConfirmation] = useState("");
-  const [identity, setIdentity] = useState<PublicIdentity | null>(null);
+  const [identity, setIdentity] = useState<PublicIdentity | null>(null), [copied, setCopied] = useState(false);
+  useEffect(() => { setCopied(false); }, [identity]);
+  useEffect(() => { if (!copied) return; const timer = window.setTimeout(() => setCopied(false), 2000); return () => window.clearTimeout(timer); }, [copied]);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const generation = useRef(0);
   useEffect(() => {
@@ -65,6 +67,17 @@ export function AppIdentity({ disabled, onUse, onVault, open = false }: { disabl
       }
     } finally { if (generation.current === current) setBusy(false); }
   }
+  async function copyPublicKey(publicKey: string) {
+    // Only the public key is ever copied; the encrypted private key never reaches the web view.
+    try { await navigator.clipboard.writeText(publicKey); }
+    catch {
+      const field = document.getElementById("identity-public-key");
+      if (!(field instanceof HTMLTextAreaElement)) return;
+      field.select();
+      if (!document.execCommand("copy")) { setError("Copy is unavailable here. Select the public key and copy it manually."); return; }
+    }
+    setCopied(true);
+  }
   if (!supported) return null;
   const content = <>
     {exists === null ? <div>{statusError ? <><p role="alert" className="error">{statusError}</p><button type="button" onClick={() => void checkStatus()}>Retry key status</button></> : <p role="status">Checking this device's SSH key…</p>}</div> : <>
@@ -85,7 +98,7 @@ export function AppIdentity({ disabled, onUse, onVault, open = false }: { disabl
       </fieldset></details>}
       {notice && <p role="status">{notice}</p>}
       {busy && <p role="status">Opening the encrypted SSH key…</p>}
-      {identity && <div className="identity-public"><p className="mono">{identity.fingerprint}</p><label htmlFor="identity-public-key">Application public key</label><textarea id="identity-public-key" readOnly value={identity.publicKey} spellCheck={false} />{onUse && <button type="button" disabled={disabled || busy} onClick={() => onUse(identity.publicKey)}>Add this public key to the definition</button>}</div>}
+      {identity && <div className="identity-public"><p className="mono">{identity.fingerprint}</p><div className="identity-public-heading"><label htmlFor="identity-public-key">Application public key</label><button type="button" className="ghost" onClick={() => void copyPublicKey(identity.publicKey)}><Icon name={copied ? "check" : "copy"} />{copied ? "Copied" : "Copy"}<span className="sr-only"> public key</span></button></div><textarea id="identity-public-key" readOnly value={identity.publicKey} spellCheck={false} />{onUse && <button type="button" disabled={disabled || busy} onClick={() => onUse(identity.publicKey)}>Add this public key to the definition</button>}</div>}
       <details className="identity-help"><summary>About this key</summary><p>Your private key is encrypted on this device. Authorize its public key on your servers. The Mac and iPhone use separate application keys.</p><p>Creating another key cannot overwrite this one. Device migration and key backup are not available yet. Keep another public key authorized if you need independent access.</p></details>
       {error && <p role="alert" className="error">{error}</p>}
     </>}

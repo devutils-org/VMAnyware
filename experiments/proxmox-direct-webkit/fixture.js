@@ -570,6 +570,8 @@
         assert(identityCreates === 1 && document.getElementById("identity-passphrase").value === "" && !document.getElementById("identity-confirmation"), "Create retained passphrase or recreate option");
         input("identity-passphrase", "isolated-fixture-passphrase"); await pause(); button("Unlock with passphrase");
         await wait(() => identityUnlocks === 1 && document.getElementById("identity-public-key"), "existing key unlocked");
+        let copiedText = null; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => { copiedText = text; } } });
+        button("Copy public key"); await wait(() => copiedText === fixtureIdentity.publicKey && [...document.querySelectorAll("button")].some(button => button.textContent === "Copied public key"), "public key copied");
         document.querySelector(".identity-vault").open = true;
         const savedUnlock = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Unlock with saved passphrase");
         assert(document.querySelectorAll('.identity-vault input[type="checkbox"]').length === 1 && savedUnlock().disabled, "Saved-passphrase settings not a single unselected choice");
@@ -591,7 +593,7 @@
         await wait(() => document.querySelector(".app-identity [role=alert]"), "saved unlock failure");
         assert(savedUnlock().disabled && !document.getElementById("remember-identity-consent").checked && identityForgets === 1, "Failed unlock retained misleading saved hint or deleted secret");
         document.querySelector('[aria-label="Rename 192.0.2.10"]').click();
-        await wait(() => document.getElementById("trusted-host-name"), "server name editor");
+        await wait(() => document.querySelector("dialog[open] #trusted-host-name"), "server name popup"); layout(); await capture("host-name");
         input("trusted-host-name", "Proxmox home"); await pause(); button("Save name");
         await wait(() => document.querySelector(".trusted-host strong")?.textContent === "Proxmox home", "friendly server name");
         assert(document.querySelector(".host-fingerprint").textContent.includes("SHA256:fixture") && hostForgets === 0, "Naming changed host trust");
@@ -599,11 +601,12 @@
         await wait(() => document.querySelector(".identity-vault") && document.querySelector(".trusted-host strong")?.textContent === "Proxmox home", "existing identity and name after navigation");
         assert(!document.getElementById("identity-confirmation") && !document.body.textContent.includes("Create SSH key"), "Existing-key remount offers recreation");
         hostFingerprint = "SHA256:different-fixture"; document.querySelector('[aria-label="Refresh trusted hosts"]').click();
-        await wait(() => document.querySelector(".trusted-host strong")?.textContent === "Unnamed server", "changed key cannot inherit name");
+        await wait(() => document.querySelector(".trusted-host strong")?.textContent === "noname", "changed key cannot inherit name");
         hostFingerprint = "SHA256:fixture"; document.querySelector('[aria-label="Refresh trusted hosts"]').click();
         await wait(() => document.querySelector(".trusted-host strong")?.textContent === "Proxmox home", "exact identity restores name");
         layout(); await capture("keys-named");
-        button("Forget"); await pause(); assert(hostForgets === 0, "Host removal skipped confirmation"); button("Confirm forget");
+        button("Forget"); await pause(); assert(hostForgets === 0 && document.querySelector("dialog[open] #host-forget-title"), "Host removal skipped confirmation popup"); layout(); button("Cancel"); await pause();
+        assert(hostForgets === 0 && !document.querySelector("dialog[open]"), "Cancelling host removal changed trust"); button("Forget"); await pause(); button("Forget host key");
         await wait(() => hostForgets === 1 && document.body.textContent.includes("No host keys trusted yet"), "trusted host removal");
         failIdentityStatus = true; await reopenKeys();
         await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Retry key status"), "key status failure");
@@ -631,10 +634,10 @@
         button("Load kernel-lab"); await pause(); assert(editor.value === localRecords[0].yaml, "Saved canonical YAML was not loaded");
         button("Machines"); button("Definitions"); await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "catalog reopened");
         button("Remove kernel-lab"); await pause();
-        assert(localRecords.length === 1 && document.querySelector(".definition-removal"), "Removal skipped confirmation");
+        assert(localRecords.length === 1 && document.querySelector("dialog.definition-removal[open]"), "Removal skipped confirmation popup"); await capture("definition-removal");
         layout();button("Cancel removal");await pause();
         assert(localRecords.length === 1 && !document.querySelector(".definition-removal"), "Cancellation changed catalog");
-        button("Remove kernel-lab");await pause();button("Confirm removal of kernel-lab");
+        button("Remove kernel-lab");await pause();button("Remove definition kernel-lab");
         await wait(() => document.querySelector(".local-definitions").textContent.includes("Removed saved definition"), "confirmed local removal");
         assert(localRecords.length === 0 && ![...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "Removed definition remained listed");
         button("Machines");button("Definitions");await wait(() => document.getElementById("local-definition-yaml"), "catalog reopened after removal");

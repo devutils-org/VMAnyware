@@ -205,10 +205,10 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
       {error && <div role="alert" className="banner"><p className="error">{error}</p><p>The list below is from the last successful read.</p></div>}
       {showCreationResources && <CreationResourcesDialog key={`resources.${inventory.connectionId}.${recreation?.instanceId ?? "new"}`} recreation={recreation} connectionId={inventory.connectionId} nodes={inventory.nodes} onClose={() => setShowCreationResources(false)} />}
       <section className="inventory-overview" aria-label="Inventory overview">
-        <div><span className="overview-label"><Icon name="servers" />Visible machines</span><strong>{inventory.machines.length}</strong><span>For this API token</span></div>
-        <div><span className="overview-label"><span className="status-dot" />Running</span><strong>{running}</strong><span>VMs & containers</span></div>
-        <div><span className="overview-label"><Icon name="power" />Stopped</span><strong>{stopped}</strong><span>VMs & containers</span></div>
-        <div><span className="overview-label"><Icon name="file" />Templates</span><strong>{templates}</strong><span>Ready to review</span></div>
+        <div className="overview-total"><span className="overview-label"><Icon name="servers" />Visible machines</span><strong>{inventory.machines.length}</strong><span>For this API token</span></div>
+        <div className="overview-running"><span className="overview-label"><Icon name="play" />Running</span><strong>{running}</strong><span>VMs & containers</span></div>
+        <div className="overview-stopped"><span className="overview-label"><Icon name="stop" />Stopped</span><strong>{stopped}</strong><span>VMs & containers</span></div>
+        <div className="overview-templates"><span className="overview-label"><Icon name="file" />Templates</span><strong>{templates}</strong><span>Ready to review</span></div>
       </section>
       <section className="direct-node-strip" aria-label="Server connection"><div className="server-connection"><Icon name="link" /><span>{new URL(inventory.endpoint).host}<small>Proxmox {inventory.version}</small></span><button type="button" className="icon ghost" aria-label="Disconnect" title="Disconnect from Proxmox" onClick={disconnect}><Icon name="disconnect" /><span className="sr-only">Disconnect</span></button></div><h2>Nodes</h2><div className="direct-nodes">
         {inventory.nodes.length ? inventory.nodes.map(item => <span className="chip" key={item.node}>{item.node} · {item.status}</span>) : <p>No nodes are visible. Check the API token's permissions in Proxmox.</p>}

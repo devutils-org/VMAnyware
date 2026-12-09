@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import example from "../../../examples/kernel-lab.yaml?raw";
+import { Icon } from "./icons";
+import { Modal } from "./Modal";
 
 type DefinitionRecord = { name: string; yaml: string; hash: string; revision: number; createdAt: number };
 
@@ -54,17 +56,22 @@ export function LocalDefinitions({ native }: { native: boolean }) {
     </div></section>
     <section className="panel"><div className="panel-header"><h2>Saved on this device</h2></div><div className="panel-body stack">
       {!records.length && <div className="definition-empty"><h3>Your next environment starts here.</h3><p>No local definitions saved yet.</p><p className="hint">Give the example a name, add your public SSH key, then validate and save it.</p></div>}
-      {records.map(record => <article key={record.name} className="direct-operation"><h3>{record.name}</h3><p className="mono">SHA-256 {record.hash}</p><p>Revision {record.revision} · {new Date(record.createdAt * 1000).toLocaleString()}</p>
-        <button type="button" disabled={busy} onClick={() => { setYaml(record.yaml); setNotice(`Loaded canonical YAML for ${record.name}. Copy it from the editor to keep a backup.`); setError(""); }}>Load {record.name}</button>
-        <button type="button" className="danger" disabled={!native || busy} onClick={() => { setRemoval(record); setError(""); setNotice(""); }}>Remove {record.name}</button>
-        {removal?.name === record.name && removal.hash === record.hash && <div className="banner definition-removal">
-          <p>Remove {record.name} from this device's definition catalog? Export its YAML first if needed. Existing VMs and retained instance definitions are kept.</p>
-          <div className="actions-row">
-            <button type="button" disabled={busy} onClick={() => setRemoval(null)}>Cancel removal</button>
-            <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>Confirm removal of {record.name}</button>
-          </div>
-        </div>}
+      {records.map(record => <article key={record.name} className="direct-operation definition-record"><h3>{record.name}</h3><p className="mono">SHA-256 {record.hash}</p><p>Revision {record.revision} · {new Date(record.createdAt * 1000).toLocaleString()}</p>
+        <div className="actions-row definition-actions">
+          <button type="button" disabled={busy} title="Load this definition into the editor" onClick={() => { setYaml(record.yaml); setNotice(`Loaded canonical YAML for ${record.name}. Copy it from the editor to keep a backup.`); setError(""); }}><Icon name="load" />Load<span className="sr-only"> {record.name}</span></button>
+          <button type="button" className="danger" aria-haspopup="dialog" disabled={!native || busy} title="Remove this definition from this device" onClick={() => { setRemoval(record); setError(""); setNotice(""); }}><Icon name="trash" />Remove<span className="sr-only"> {record.name}</span></button>
+        </div>
       </article>)}
+      {removal && <Modal labelledBy="definition-removal-title" className="definition-removal" onClose={() => { if (!busy) setRemoval(null); }}>
+        <h2 id="definition-removal-title">Remove {removal.name}?</h2>
+        <p>This removes the definition from this device's catalog. Load and copy its YAML first if you want a backup.</p>
+        <p className="hint">Existing VMs and retained instance definitions are kept.</p>
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="direct-confirm-buttons">
+          <button type="button" autoFocus disabled={busy} onClick={() => setRemoval(null)}><Icon name="close" />Cancel<span className="sr-only"> removal</span></button>
+          <button type="button" className="danger" disabled={busy} onClick={() => void remove()}><Icon name="trash" />{busy ? "Removing…" : <span>Remove<span className="sr-only"> definition</span> {removal.name}</span>}</button>
+        </div>
+      </Modal>}
       <p className="hint">Loading exposes canonical YAML for copying/export. Comments and formatting are normalized. Provisioning and instance history remain separate from this desired configuration.</p>
     </div></section></div>
   </main>;

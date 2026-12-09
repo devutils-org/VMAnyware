@@ -18,11 +18,28 @@ export function DirectApp({ native }: { native: boolean }) {
   const [active, setActive] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
   const fullWindow = view === "sessions" && maximized && sessions.length > 0;
+  const shell = useRef<HTMLDivElement>(null);
+  // Only page content scrolls. WebKit may still scroll the window or this overflow-hidden
+  // shell (focus, keyboard show/hide), which shifts the navigation: undo that drift.
+  useEffect(() => {
+    const root = shell.current;
+    if (!root) return;
+    const typing = () => document.activeElement instanceof HTMLElement && document.activeElement.matches("input, textarea, select, [contenteditable=true]");
+    const resetShell = () => { if (root.scrollTop || root.scrollLeft) root.scrollTo(0, 0); };
+    const resetWindow = () => { if (!typing() && (window.scrollY || window.scrollX)) window.scrollTo(0, 0); };
+    let timer = 0;
+    const afterBlur = () => { window.clearTimeout(timer); timer = window.setTimeout(resetWindow, 120); };
+    root.addEventListener("scroll", resetShell);
+    window.addEventListener("scroll", resetWindow);
+    document.addEventListener("focusout", afterBlur);
+    window.visualViewport?.addEventListener("resize", resetWindow);
+    return () => { window.clearTimeout(timer); root.removeEventListener("scroll", resetShell); window.removeEventListener("scroll", resetWindow); document.removeEventListener("focusout", afterBlur); window.visualViewport?.removeEventListener("resize", resetWindow); };
+  }, []);
   return <DirectSshContext.Provider value={target => {
     if (currentView.current !== "machines") return;
     setSshDraft(previous => ({ target, revision: (previous?.revision ?? 0) + 1 }));
     setView("sessions");
-  }}><div className={`direct-app direct-workspace${fullWindow ? " app focus-mode" : ""}`}>
+  }}><div ref={shell} className={`direct-app direct-workspace${fullWindow ? " app focus-mode" : ""}`}>
     {!fullWindow && <nav className="direct-navigation" aria-label="Application">
       <div className="navigation-brand"><BrandMark size={48} /><div>VMAnyware<span>Your personal cloud</span></div></div>
       <p className="navigation-label">Workspace</p>

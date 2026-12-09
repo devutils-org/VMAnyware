@@ -77,6 +77,14 @@ async fn lists_node_scoped_qemu_templates_active_image_stores_and_bridges() {
             .collect::<Vec<_>>(),
         ["labnet", "vmbr0"]
     );
+    assert_eq!(
+        result
+            .excluded_networks
+            .iter()
+            .map(|n| (n.iface.as_str(), n.kind.as_str(), n.active))
+            .collect::<Vec<_>>(),
+        [("eth0", "eth", true), ("vmbr1", "OVSBridge", false)]
+    );
     let serialized = serde_json::to_string(&result).unwrap();
     assert!(!serialized.contains("private-extra"));
     assert!(!serialized.contains("fixture-secret"));
@@ -129,12 +137,9 @@ async fn missing_node_stale_connection_and_permissions_never_become_empty_succes
     assert_eq!(f.calls.load(Ordering::SeqCst), 0);
     assert!(state.creation_resources(7, "missing").await.is_err());
     assert_eq!(f.calls.load(Ordering::SeqCst), 3);
-    assert!(state
-        .creation_resources(7, "pve")
-        .await
-        .unwrap()
-        .storages
-        .is_empty());
+    let empty = state.creation_resources(7, "pve").await.unwrap();
+    assert!(empty.storages.is_empty());
+    assert!(empty.networks.is_empty() && empty.excluded_networks.is_empty());
     let denied = fixture_with_routes(
         "403 Forbidden",
         routes(json!([]), json!([])),

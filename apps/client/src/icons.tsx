@@ -23,6 +23,9 @@ const paths: Record<string, string> = {
   key: "M14 10a4 4 0 1 1-1.2 2.8L4 21H2v-3h2v-2h2l2.8-2.8A4 4 0 0 1 14 10zM16 8h.01",
   maximize: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
   minimize: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
+  load: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  check: "M5 12l5 5 9-10",
   link: "M10 14l4-4M8 12l-2 2a3 3 0 0 0 4 4l2-2M16 12l2-2a3 3 0 0 0-4-4l-2 2",
 };
 export type IconName = keyof typeof paths;

@@ -90,7 +90,7 @@ export function CreationPlan({ resources, recreation }: { resources: CreationOpt
     ...(!definitions.length ? ["Save an environment definition in Definitions, then reopen creation."] : []),
     ...(!resources.templates.length ? ["No QEMU template is visible on this node. Check the node, templates and API token permissions."] : []),
     ...(!resources.storages.length ? ["No active VM disk storage is visible on this node."] : []),
-    ...(!resources.networks.length ? ["No active guest bridge or virtual network is visible on this node."] : []),
+    ...(!resources.networks.length ? [networkPrerequisite(resources)] : []),
   ];
   if (!definitionsReady || prerequisites.length) return <section className="creation-plan stack"><h3>Before you create an environment</h3>
     {!definitionsReady ? <p role="status">Reading saved definitions…</p> : error ? <p role="alert" className="error">{error}</p> : <ul>{prerequisites.map(message => <li key={message}>{message}</li>)}</ul>}
@@ -145,4 +145,15 @@ export function CreationPlan({ resources, recreation }: { resources: CreationOpt
     </div>}
 
   </section>;
+}
+
+/** Explains an empty guest-network choice from what Proxmox actually returned. */
+function networkPrerequisite(resources: CreationOptions) {
+  const excluded = resources.excludedNetworks ?? [];
+  if (!excluded.length) return `Proxmox returned no network interface for node ${resources.node} to this API token. A token without Sys.Audit on /nodes/${resources.node} only sees bridges it may audit: grant SDN.Audit (to list) and SDN.Use (to attach) on /sdn/zones/localnetwork/<bridge>, for example vmbr0. A privilege-separated token needs its own grant.`;
+  const inactive = excluded.filter(item => ["bridge", "OVSBridge", "vnet"].includes(item.type));
+  const listed = excluded.map(item => `${item.iface} (${item.type}${item.active ? "" : ", inactive"})`).join(", ");
+  return inactive.length
+    ? `No active guest bridge on node ${resources.node}. Visible interfaces: ${listed}. Activate the bridge in Proxmox (Network → Apply configuration), then reopen creation.`
+    : `No bridge or virtual network is visible on node ${resources.node}, only: ${listed}. Create a Linux bridge such as vmbr0 in Proxmox, or grant this token SDN.Audit and SDN.Use on /sdn/zones/localnetwork/<bridge>.`;
 }

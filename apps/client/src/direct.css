@@ -127,6 +127,9 @@
 .inventory-overview > div { display: flex; flex-direction: column; gap: 8px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; min-width: 0; }
 .overview-label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--soft); }
 .overview-label svg { color: var(--muted); flex: none; }
+.overview-running .overview-label svg { color: var(--ok); }
+.overview-stopped .overview-label svg { color: var(--danger); }
+.overview-templates .overview-label svg { color: var(--soft); }
 .inventory-overview strong { font-size: 32px; line-height: 1.25; letter-spacing: -.045em; font-weight: 550; }
 .inventory-overview > div > span:last-child { color: var(--muted); font-size: 11px; }
 .direct-node-strip { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
@@ -203,8 +206,8 @@
   .inventory-overview { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .inventory-overview > div { padding: 12px 8px; gap: 4px; }
   .inventory-overview strong { font-size: 26px; order: -1; }
-  .inventory-overview > div > span:last-child, .overview-label > svg, .overview-label > .status-dot { display: none; }
-  .overview-label { font-size: 10px; line-height: 1.4; min-height: 28px; align-items: start; }
+  .inventory-overview > div > span:last-child { display: none; }
+  .overview-label { flex-direction: column; align-items: flex-start; gap: 4px; font-size: 10px; line-height: 1.4; min-height: 28px; }
   .direct-filters { grid-template-columns: 1fr; gap: 12px; }
   .connect-screen.direct-workspace { max-width: none; padding: max(24px, env(safe-area-inset-top)) 18px 28px; gap: 24px; }
   .connect-intro > .eyebrow, .connect-intro > h2, .connect-intro > p { display: none; }
@@ -305,3 +308,15 @@
 .host-name-form { padding-top: 8px; }
 .identity-actions > button { white-space: normal; }
 .host-name-form label { overflow-wrap: anywhere; }
+
+/* Centered confirmation and edit popups: content never pushes the page around. */
+.direct-confirm.modal { padding: 0; box-shadow: 0 32px 100px #0009; }
+.direct-confirm.modal::backdrop { background: #03040bc9; backdrop-filter: blur(4px); }
+.modal-body { padding: 24px; }
+.modal-body > h2 { font-size: 20px; margin: 0 0 14px; overflow-wrap: anywhere; }
+.modal-body > p { margin: 0 0 10px; }
+.modal-body .direct-confirm-buttons { justify-content: flex-end; margin-top: 20px; }
+.modal-body input { width: 100%; }
+.definition-record h3 { margin-top: 0; }
+.definition-record > p { margin: 4px 0; }
+.definition-actions { margin-top: 14px; }

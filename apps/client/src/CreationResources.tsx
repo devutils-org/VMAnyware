@@ -17,7 +17,7 @@ export function CreationResourcesDialog(props: Parameters<typeof CreationResourc
   </dialog>;
 }
 
-export type CreationOptions = { connectionId: number; node: string; templates: { vmid: number; name: string | null; status: string }[]; storages: { storage: string; avail: number | null }[]; networks: { iface: string; type: string; bridge_vlan_aware?: boolean }[] };
+export type CreationOptions = { connectionId: number; node: string; templates: { vmid: number; name: string | null; status: string }[]; storages: { storage: string; avail: number | null }[]; networks: { iface: string; type: string; bridge_vlan_aware?: boolean }[]; excludedNetworks?: { iface: string; type: string; active: boolean }[] };
 
 export function CreationResources({ connectionId, nodes, onClose, recreation }: { connectionId: number; nodes: { node: string; status: string }[]; onClose: () => void; recreation?: Recreation | null }) {
   const [node, setNode] = useState(nodes.find(node => node.status === "online")?.node ?? "");

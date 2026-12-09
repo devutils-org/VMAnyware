@@ -70,6 +70,18 @@ impl Network {
     }
 }
 
+/// A provider-visible interface that cannot carry guest traffic, kept so an empty
+/// guest-network choice can be explained (inactive bridge vs. nothing visible).
+#[derive(Serialize)]
+pub struct ExcludedNetwork {
+    iface: String,
+    #[serde(rename = "type")]
+    kind: String,
+    active: bool,
+}
+
+const EXCLUDED_NETWORK_LIMIT: usize = 32;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreationResources {
@@ -78,6 +90,7 @@ pub struct CreationResources {
     templates: Vec<Machine>,
     storages: Vec<Storage>,
     networks: Vec<Network>,
+    excluded_networks: Vec<ExcludedNetwork>,
 }
 
 fn valid_id(value: &str) -> bool {
@@ -128,7 +141,20 @@ impl DirectProxmox {
         storages.retain(|s| {
             s.active && s.enabled && s.content.split(',').any(|content| content == "images")
         });
-        networks.retain(|n| n.active && ["bridge", "OVSBridge", "vnet"].contains(&n.kind.as_str()));
+        let usable =
+            |n: &Network| n.active && ["bridge", "OVSBridge", "vnet"].contains(&n.kind.as_str());
+        let mut excluded_networks: Vec<ExcludedNetwork> = networks
+            .iter()
+            .filter(|n| !usable(n))
+            .map(|n| ExcludedNetwork {
+                iface: n.iface.clone(),
+                kind: n.kind.clone(),
+                active: n.active,
+            })
+            .collect();
+        excluded_networks.sort_by(|a, b| a.iface.cmp(&b.iface));
+        excluded_networks.truncate(EXCLUDED_NETWORK_LIMIT);
+        networks.retain(usable);
         storages.sort_by(|a, b| a.storage.cmp(&b.storage));
         networks.sort_by(|a, b| a.iface.cmp(&b.iface));
         let templates: Vec<Machine> = inventory
@@ -152,6 +178,7 @@ impl DirectProxmox {
             templates,
             storages,
             networks,
+            excluded_networks,
         })
     }
 }
