@@ -185,6 +185,12 @@ nonpropagating grants at these exact paths only:
 | VMAnywareCreate | /vms/9001 | VM.Audit VM.Allocate VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Cloudinit VM.Config.Options VM.PowerMgmt VM.GuestAgent.Unrestricted |
 | VMAnywareStorage | /storage/local-lvm | Datastore.Audit Datastore.AllocateSpace |
 | VMAnywareBridge | /sdn/zones/localnetwork/vmbr0 | SDN.Use |
+| VMAnywareBridgeAudit | /sdn/zones/localnetwork/vmbr0 | SDN.Audit |
+
+VMAnywareBridgeAudit was added on 2026-12-09 by the user (user and token, nonpropagating):
+Proxmox hides a bridge from /nodes/<node>/network without SDN.Audit on its localnetwork
+path, so SDN.Use alone left the guest network choice empty. The user's effective token
+table shows SDN.Audit and SDN.Use on that path.
 
 Create new roles only; refuse collisions rather than altering existing roles.
 Do not grant Administrator, root-path permissions or mutation rights on VM 100.

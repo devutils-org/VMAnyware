@@ -6,10 +6,11 @@ User host output: vmbr0 is UP and declared in /etc/network/interfaces (no
 interfaces.d). The interfaces.d hypothesis below is wrong. Remaining cause: Proxmox
 filters bridges in /nodes/<node>/network by SDN permission even when Sys.Audit lets
 the token see physical NICs; VMAnywareBridge grants only SDN.Use on
-/sdn/zones/localnetwork/vmbr0, not SDN.Audit. Message updated accordingly. Proposed,
-not applied (user's credential change): new role VMAnywareBridgeAudit (SDN.Audit),
-nonpropagating, on that path for vmanyware@pve and its token. Not yet confirmed by
-a re-read in the app.
+/sdn/zones/localnetwork/vmbr0, not SDN.Audit. Message updated accordingly. Applied by
+the user (first attempt failed without root: ipcc_send_rec; rerun with sudo): new
+role VMAnywareBridgeAudit (SDN.Audit), nonpropagating, on that path for
+vmanyware@pve and vmanyware@pve!dev-readonly. User-returned effective token table:
+SDN.Audit + SDN.Use. vmbr0 appearing in the app is not yet confirmed.
 
 Next task: user applies or declines the SDN.Audit grant, then reopens creation; if
 vmbr0 appears, proceed to the reviewed disposable creation plan.
