@@ -8,8 +8,11 @@ vmanyware@pve!iphone-test (only PVEAuditor), while grants had gone to other toke
 User chose a full dev reset (all test data). User-run on debian-btw: VMs 100, 110,
 9002 and template 9000 destroyed (local-lvm empty); vmanyware@pve with its three
 tokens and all eight VMAnyware* roles deleted; app key removed from root
-authorized_keys. Pending: stale token ACL lines in user.cfg, test image/ISO
-removal, Mac app data reset. Kept: host OS, vmbr0/NAT, Tailscale, dnsmasq.
+authorized_keys. Mac app data reset (Application Support and WebKit dirs for
+dev.vmanyware.client deleted with the app stopped; relaunched clean). App
+uninstalled from the physical iPhone with devicectl (container removed; any iOS
+Keychain items survive uninstall but are unused without the deleted local hints).
+Pending user-side: stale token ACL lines in user.cfg, test image/ISO removal. Kept: host OS, vmbr0/NAT, Tailscale, dnsmasq.
 App gaps found: two-minute review expiry is easy to miss; provisioning pauses when
 the modal closes without warning; authorization errors hide Proxmox's
 "Permission check failed (path, privilege)" detail.
