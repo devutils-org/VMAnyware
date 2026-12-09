@@ -12,12 +12,14 @@ authorized_keys. Mac app data reset (Application Support and WebKit dirs for
 dev.vmanyware.client deleted with the app stopped; relaunched clean). App
 uninstalled from the physical iPhone with devicectl (container removed; any iOS
 Keychain items survive uninstall but are unused without the deleted local hints).
-Pending user-side: stale token ACL lines in user.cfg, test image/ISO removal. Kept: host OS, vmbr0/NAT, Tailscale, dnsmasq.
+Server cleanup finished: user.cfg had no vmanyware lines left (dropped with the
+roles); test image directory and ISO removed. Proxmox is now empty of VMAnyware
+state. Kept: host OS, vmbr0/NAT, Tailscale, dnsmasq.
 App gaps found: two-minute review expiry is easy to miss; provisioning pauses when
 the modal closes without warning; authorization errors hide Proxmox's
 "Permission check failed (path, privilege)" detail.
 
-Next task: finish cleanup, then a documented fresh setup: one user, one token,
+Next task: documented fresh setup: one user, one token,
 pool-scoped grants (needs the app to pass pool on clone; ADR first), template
 rebuilt by a reviewed script.
 
