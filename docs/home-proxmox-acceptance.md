@@ -24,7 +24,13 @@ The complete product specification remains VMAnyware.md.
 
 1. Confirm the disposable IDs and preservation boundary with the user; recheck
    cluster-wide availability immediately before allocation.
-2. Establish DHCP on the intended test network. Current production Cloud-Init
+2. DHCP on vmbr0 — done 2026-12-09 by the user: dnsmasq 2.91 (Debian trixie) in
+   DHCP-only mode (port=0) from /etc/dnsmasq.d/vmbr0-dhcp.conf, bound to vmbr0,
+   range 10.10.10.150–199 /24 12h, router 10.10.10.1, DNS 1.1.1.1/9.9.9.9.
+   Observed listener 0.0.0.0%vmbr0:67. Prechecks: NAT MASQUERADE 10.10.10.0/24
+   via wlo1, ip_forward=1, Proxmox host firewall disabled, existing neighbour
+   10.10.10.110 outside the range. Guest lease not yet observed.
+   Original prerequisite: Establish DHCP on the intended test network. Current production Cloud-Init
    transport sets ipconfig0=ip=dhcp and validates a DHCP seed. The observed bridge
    10.10.10.1/24 alone supplies no DHCP evidence. Do not substitute a manual static
    clone and claim that application provisioning passed. First inspect existing

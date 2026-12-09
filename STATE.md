@@ -12,8 +12,14 @@ role VMAnywareBridgeAudit (SDN.Audit), nonpropagating, on that path for
 vmanyware@pve and vmanyware@pve!dev-readonly. User-returned effective token table:
 SDN.Audit + SDN.Use. vmbr0 appearing in the app is not yet confirmed.
 
-Next task: user applies or declines the SDN.Audit grant, then reopens creation; if
-vmbr0 appears, proceed to the reviewed disposable creation plan.
+vmbr0 then appeared in the app (user report). Host had no DHCP: user installed
+dnsmasq DHCP-only on vmbr0 (10.10.10.150–199, router .1), listener observed; see
+docs/home-proxmox-acceptance.md. Agreed creation inputs: VMID 9001 (only VMID the
+token may allocate), no VLAN tag, template 9000, local-lvm, vmbr0, scsi0, user
+debian.
+
+Next task: user runs the reviewed disposable creation of VM 9001 in the Mac app
+(plan, review, clone, start, readiness); first real guest DHCP lease/SSH evidence.
 
 ## 2026-12-09 — Foldable server capacity and real bridge diagnosis
 
