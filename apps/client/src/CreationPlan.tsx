@@ -155,5 +155,5 @@ function networkPrerequisite(resources: CreationOptions) {
   const listed = excluded.map(item => `${item.iface} (${item.type}${item.active ? "" : ", inactive"})`).join(", ");
   return inactive.length
     ? `No active guest bridge on node ${resources.node}. Visible interfaces: ${listed}. Activate the bridge in Proxmox (Network → Apply configuration), then reopen creation.`
-    : `Proxmox reports no bridge on node ${resources.node}, only: ${listed}. Guests need a Linux bridge such as vmbr0 declared in /etc/network/interfaces (Node → System → Network). A bridge defined in /etc/network/interfaces.d, or created by another tool, is not listed by Proxmox and cannot be selected.`;
+    : `Proxmox shows this token no bridge on node ${resources.node}, only: ${listed}. Proxmox hides each bridge from tokens without SDN.Audit on /sdn/zones/localnetwork/<bridge>, even with Sys.Audit. Grant SDN.Audit (to list) and SDN.Use (to attach) there, for example on vmbr0, to both the user and a privilege-separated token. Otherwise declare a Linux bridge in /etc/network/interfaces.`;
 }
