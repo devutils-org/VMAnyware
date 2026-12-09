@@ -1,5 +1,32 @@
 # VMAnyware — current state
 
+## 2026-12-09 — Foldable server capacity and real bridge diagnosis
+
+User disliked overview-card icons and asked for server resources at the top in a
+foldable panel; creation still blocked. The new network message on the real node
+debian-btw reported only enp38s0 (eth, inactive) and wlo1 (eth): the token sees
+interfaces, so the earlier SDN.Audit visibility hypothesis does not explain this
+case. Proxmox lists no bridge at all on that node. Likely: the bridge (e.g. a NAT
+bridge for the Wi-Fi uplink, 10.10.10.0/24) is defined in /etc/network/interfaces.d
+or by another tool, which Proxmox's network API does not parse. Not verified; host
+network configuration is the user's to inspect/change. The message now says this.
+
+- Inventory Node gains optional cpu/maxcpu/mem/maxmem/disk/maxdisk/uptime from the
+  existing /nodes read (no new request); implausible values are dropped (sanitize).
+- ServerSummary replaces the four overview cards: <details> with a glance line
+  (CPU/RAM for a single node, machine counts), per-node meters (CPU, memory, root
+  disk), uptime, and a Sys.Audit hint when capacity is hidden. Open state kept in
+  localStorage. Node chips removed (node rows replace them).
+
+Verification PASS: proxmox_direct inventory tests incl. new capacity/sanitize test,
+provisioning tests, strict lib Clippy, rustfmt, TypeScript/Vite build, WebKit
+inventory/inventory-groups/creation-resources/creation-plan at 390/1440px.
+Screenshots: ignored .lab/ui-server-summary. Mac debug app rebuilt and relaunched.
+
+Next task: user checks on the Proxmox host (read-only) where the bridge is defined:
+`ip -br link show type bridge` and `grep -rn vmbr /etc/network/interfaces*`; if it
+lives in interfaces.d, decide whether to move it into /etc/network/interfaces.
+
 ## 2026-12-09 — TODO.md UI pass: popups, icons, copy and network diagnosis
 
 Claude takes over from Codex after committing its pending work (5e15bea). Scope is the

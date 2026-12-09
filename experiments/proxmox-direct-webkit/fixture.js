@@ -88,7 +88,7 @@
   const setVisibility = value => { visibility = value; document.dispatchEvent(new Event("visibilitychange")); };
   let failSnapshots = false;
   let actionRecord = null, confirmations = 0, taskReads = 0;
-  const inventory = { connectionId: 7, endpoint: "https://pve.example:8006/", version: "9.2.2", nodes: [{ node: "pve", status: "online" }], machines: [
+  const inventory = { connectionId: 7, endpoint: "https://pve.example:8006/", version: "9.2.2", nodes: [{ node: "pve", status: "online", cpu: 0.18, maxcpu: 16, mem: 12884901888, maxmem: 34359738368, disk: 21474836480, maxdisk: 107374182400, uptime: 273600 }], machines: [
     { vmid: 201, node: "pve", type: "qemu", name: "Debian test", status: "running", template: false, maxcpu: 2, maxmem: 2147483648 },
     { vmid: 301, node: "pve", type: "lxc", name: "Container test", status: "stopped", template: false, maxcpu: 1, maxmem: 1073741824 },
   ] };
@@ -679,7 +679,7 @@
       }
       if (new URLSearchParams(location.search).get("scenario") === "inventory") {
         await capture("inventory");
-        assert(document.querySelector(".inventory-overview").textContent.includes("Running"), "Inventory summary missing readable status labels");
+        assert(document.querySelector(".server-summary").textContent.includes("1 running"), "Inventory summary missing readable status labels");
         const search = document.getElementById("machine-search"); search.focus({ preventScroll: true });
         assert(document.activeElement === search, "Machine search cannot receive keyboard focus");
         const machinesRegion = document.querySelector('.direct-machines[aria-label="Machines"]');

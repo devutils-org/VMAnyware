@@ -98,7 +98,7 @@ async fn fixture_impl(
             seen_paths.lock().unwrap().push(path.to_string());
             let body = routes.as_ref().and_then(|routes| routes.get(path)).cloned().or_else(|| override_body.clone()).unwrap_or_else(|| {
                 if path.starts_with("/api2/json/version") { r#"{"data":{"version":"9.2.2"}}"#.into() }
-                else if path.starts_with("/api2/json/nodes") { r#"{"data":[{"node":"pve","status":"online"}]}"#.into() }
+                else if path.starts_with("/api2/json/nodes") { r#"{"data":[{"node":"pve","status":"online","cpu":0.125,"maxcpu":8,"mem":4294967296,"maxmem":17179869184,"disk":10737418240,"maxdisk":107374182400,"uptime":3600}]}"#.into() }
                 else {
                     assert_eq!(path, "/api2/json/cluster/resources?type=vm");
                     r#"{"data":[{"vmid":201,"node":"pve","name":"debian","status":"running","type":"qemu","template":0,"maxcpu":2,"maxmem":2147483648},{"vmid":101,"node":"pve","status":"stopped","type":"lxc","template":true}]}"#.into()
@@ -133,6 +133,10 @@ async fn direct_inventory_uses_only_proxmox_gets_and_keeps_secret_native() {
         .unwrap();
     assert_eq!(inventory.version, "9.2.2");
     assert_eq!(inventory.nodes[0].node, "pve");
+    assert_eq!(inventory.nodes[0].cpu, Some(0.125));
+    assert_eq!(inventory.nodes[0].maxcpu, Some(8));
+    assert_eq!(inventory.nodes[0].maxmem, Some(17179869184));
+    assert_eq!(inventory.nodes[0].uptime, Some(3600));
     assert_eq!(inventory.machines.len(), 2);
     assert_eq!(inventory.machines[0].vmid, 101);
     assert!(inventory.machines[0].template);
@@ -283,4 +287,18 @@ async fn superseded_connect_does_not_restore_old_credentials() {
     state.begin().unwrap();
     assert_eq!(request.await.unwrap().err().unwrap(), STALE);
     assert!(state.provider(2).is_err());
+}
+
+#[test]
+fn node_capacity_is_optional_and_implausible_figures_are_dropped() {
+    let mut bare: Node = serde_json::from_str(r#"{"node":"pve","status":"online"}"#).unwrap();
+    bare.sanitize();
+    assert!(bare.cpu.is_none() && bare.maxmem.is_none() && bare.uptime.is_none());
+    let mut odd: Node = serde_json::from_str(
+        r#"{"node":"pve","status":"online","cpu":3.5,"mem":9,"maxmem":4,"disk":1,"maxdisk":2}"#,
+    )
+    .unwrap();
+    odd.sanitize();
+    assert!(odd.cpu.is_none() && odd.mem.is_none() && odd.maxmem.is_none());
+    assert_eq!((odd.disk, odd.maxdisk), (Some(1), Some(2)));
 }

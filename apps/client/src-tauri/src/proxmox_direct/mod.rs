@@ -40,10 +40,50 @@ pub struct DirectProxmox {
     vault: Vault,
 }
 
+/// Node capacity comes with /nodes for tokens allowed to audit the node; absent otherwise.
 #[derive(Deserialize, Serialize)]
 pub struct Node {
     node: String,
     status: String,
+    #[serde(default)]
+    cpu: Option<f64>,
+    #[serde(default)]
+    maxcpu: Option<u32>,
+    #[serde(default)]
+    mem: Option<u64>,
+    #[serde(default)]
+    maxmem: Option<u64>,
+    #[serde(default)]
+    disk: Option<u64>,
+    #[serde(default)]
+    maxdisk: Option<u64>,
+    #[serde(default)]
+    uptime: Option<u64>,
+}
+impl Node {
+    /// Drops implausible usage figures instead of displaying them.
+    fn sanitize(&mut self) {
+        if !self
+            .cpu
+            .is_some_and(|cpu| cpu.is_finite() && (0.0..=1.0).contains(&cpu))
+        {
+            self.cpu = None;
+        }
+        if self
+            .mem
+            .zip(self.maxmem)
+            .is_some_and(|(used, total)| used > total)
+        {
+            (self.mem, self.maxmem) = (None, None);
+        }
+        if self
+            .disk
+            .zip(self.maxdisk)
+            .is_some_and(|(used, total)| used > total)
+        {
+            (self.disk, self.maxdisk) = (None, None);
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -227,6 +267,7 @@ impl Provider {
         {
             return Err("Proxmox returned an unsupported inventory.".into());
         }
+        nodes.iter_mut().for_each(Node::sanitize);
         nodes.sort_by(|a, b| a.node.cmp(&b.node));
         machines.sort_by(|a, b| a.node.cmp(&b.node).then(a.vmid.cmp(&b.vmid)));
         Ok(Inventory {

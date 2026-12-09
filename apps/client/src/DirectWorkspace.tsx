@@ -1,3 +1,4 @@
+import { ServerSummary, type NodeCapacity } from "./ServerSummary";
 import type { Recreation } from "./CreationPlan";
 import { DirectEnvironments } from "./DirectEnvironments";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -10,7 +11,7 @@ import { DirectSnapshots, type SnapshotTarget } from "./DirectSnapshots";
 import { CreationResourcesDialog } from "./CreationResources";
 
 type Machine = { vmid: number; node: string; type: "qemu" | "lxc"; name: string | null; status: string; template: boolean; maxmem: number | null; maxcpu: number | null };
-type Inventory = { connectionId: number; endpoint: string; version: string; nodes: { node: string; status: string }[]; machines: Machine[] };
+type Inventory = { connectionId: number; endpoint: string; version: string; nodes: NodeCapacity[]; machines: Machine[] };
 type PublicProfile = { endpoint: string; tokenId: string; caPem: string; tokenSaved?: boolean };
 const PROFILE = "vmanyware.proxmox.profile.v1";
 
@@ -204,15 +205,8 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
       <p role="status" className="inventory-status"><span className={`status-dot${error ? " stale" : ""}`} aria-hidden="true" />{busy ? "Reading Proxmox inventory…" : `Last read at ${observed}. ${inventory.machines.length} machines visible to this token.`}</p>
       {error && <div role="alert" className="banner"><p className="error">{error}</p><p>The list below is from the last successful read.</p></div>}
       {showCreationResources && <CreationResourcesDialog key={`resources.${inventory.connectionId}.${recreation?.instanceId ?? "new"}`} recreation={recreation} connectionId={inventory.connectionId} nodes={inventory.nodes} onClose={() => setShowCreationResources(false)} />}
-      <section className="inventory-overview" aria-label="Inventory overview">
-        <div className="overview-total"><span className="overview-label"><Icon name="servers" />Visible machines</span><strong>{inventory.machines.length}</strong><span>For this API token</span></div>
-        <div className="overview-running"><span className="overview-label"><Icon name="play" />Running</span><strong>{running}</strong><span>VMs & containers</span></div>
-        <div className="overview-stopped"><span className="overview-label"><Icon name="stop" />Stopped</span><strong>{stopped}</strong><span>VMs & containers</span></div>
-        <div className="overview-templates"><span className="overview-label"><Icon name="file" />Templates</span><strong>{templates}</strong><span>Ready to review</span></div>
-      </section>
-      <section className="direct-node-strip" aria-label="Server connection"><div className="server-connection"><Icon name="link" /><span>{new URL(inventory.endpoint).host}<small>Proxmox {inventory.version}</small></span><button type="button" className="icon ghost" aria-label="Disconnect" title="Disconnect from Proxmox" onClick={disconnect}><Icon name="disconnect" /><span className="sr-only">Disconnect</span></button></div><h2>Nodes</h2><div className="direct-nodes">
-        {inventory.nodes.length ? inventory.nodes.map(item => <span className="chip" key={item.node}>{item.node} · {item.status}</span>) : <p>No nodes are visible. Check the API token's permissions in Proxmox.</p>}
-      </div></section>
+      <ServerSummary nodes={inventory.nodes} counts={{ machines: inventory.machines.length, running, stopped, templates }} />
+      <section className="direct-node-strip" aria-label="Server connection"><div className="server-connection"><Icon name="link" /><span>{new URL(inventory.endpoint).host}<small>Proxmox {inventory.version}</small></span><button type="button" className="icon ghost" aria-label="Disconnect" title="Disconnect from Proxmox" onClick={disconnect}><Icon name="disconnect" /><span className="sr-only">Disconnect</span></button></div></section>
       <div className="direct-filters"><div><label htmlFor="machine-search">Search machines</label><input id="machine-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name, VMID or node" /></div><div><label htmlFor="machine-node">Node</label><select id="machine-node" value={node} onChange={event => setNode(event.target.value)}><option value="">All nodes</option>{inventory.nodes.map(item => <option key={item.node}>{item.node}</option>)}</select></div><button type="button" className="icon" aria-label={busy ? "Refreshing…" : "Refresh"} title="Refresh machines" disabled={busy} onClick={() => void refresh()}><Icon name="refresh" /><span className="sr-only">{busy ? "Refreshing…" : "Refresh"}</span></button></div>
       <section aria-labelledby="virtual-machines-heading" className="inventory-group"><header className="inventory-group-heading"><div><h2 id="virtual-machines-heading">Virtual machines & containers <span>{visibleMachines.length}</span></h2><p>Your runnable machines, with power and snapshot controls.</p></div></header><div aria-label="Machines" className="direct-machines">
         {visibleMachines.map(machine => <article className="panel machine-card" key={`${machine.node}.${machine.type}.${machine.vmid}`}><div className="panel-body">
