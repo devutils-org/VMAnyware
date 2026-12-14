@@ -2,6 +2,7 @@ import { DeletionExecution, type DeletionAttempt } from "./DeletionExecution";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { DeletionReviewDetails, type DeletionReview } from "./DeletionReview";
+import { when } from "./time";
 
 type Source = { id: string; target: { node: string; vmid: number }; creation?: { instanceId: string; canonicalYaml?: string } };
 type Cleanup = { operationId: string; instanceId: string; target: { node: string; vmid: number }; deletion: DeletionReview | null; deletionAttempt: DeletionAttempt | null };
@@ -53,7 +54,7 @@ export function CreationRecovery({ operation, connectionId }: { operation: Sourc
     {busy && <p role="status">Reading retained task, identity and cleanup scope…</p>}
     {error && <p role="alert" className="error">{error} No new cleanup scope was verified.</p>}
     {inspection && <>
-      <p>Observed {new Date(inspection.observedAt * 1000).toLocaleString()}. This is a dated read, not cleanup authorization.</p>
+      <p>Observed {when(inspection.observedAt)}. This is a dated read, not cleanup authorization.</p>
       {inspection.blockers.length > 0 && <div role="status"><p>Resolve these blockers before reviewing cleanup:</p><ul>{inspection.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul></div>}
       {inspection.review && <DeletionReviewDetails review={inspection.review} />}
       <p>This inspection sends no start, stop, clone or deletion request. Freezing retains the definition and original evidence; actual deletion requires separate target, data-loss and external-writer consent.</p>

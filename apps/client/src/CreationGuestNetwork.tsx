@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { DirectSshContext } from "./DirectSshContext";
 import type { ConsoleTarget } from "./Console";
+import { when } from "./time";
 export type GuestNetwork = { ipv4: string; interface: string; mac: string; observedAt: number };
 type NetworkOperation = { id: string; note: string; firstStart?: { guestNetwork?: GuestNetwork } };
 export function CreationGuestNetwork<T extends NetworkOperation>({ operation, connectionId, onUpdate }: { operation: T; connectionId: number; onUpdate: (operation: T) => void }) {
@@ -25,7 +26,7 @@ export function CreationGuestNetwork<T extends NetworkOperation>({ operation, co
   }
   return <section className="creation-guest-network stack"><h4>Guest network and SSH</h4>
     <button type="button" disabled={busy} onClick={()=>void run(false)}>Read guest network</button>
-    {!hidden&&network&&<div role="status"><p>Observed IPv4: <strong>{network.ipv4}</strong> · {network.interface}</p><p className="hint">MAC {network.mac} · observed {new Date(network.observedAt*1000).toLocaleString()}. Saved observation; reachability and readiness are unverified.</p>
+    {!hidden&&network&&<div role="status"><p>Observed IPv4: <strong>{network.ipv4}</strong> · {network.interface}</p><p className="hint">MAC {network.mac} · observed {when(network.observedAt)}. Saved observation; reachability and readiness are unverified.</p>
       <button type="button" disabled={busy||!openSsh} onClick={()=>void run(true)}>Prepare guest SSH</button>
     </div>}
     <p>{operation.note}</p>

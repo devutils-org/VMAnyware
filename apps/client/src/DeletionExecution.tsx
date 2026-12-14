@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { DeletionReview } from "./DeletionReview";
+import { when } from "./time";
 
 export type DeletionAttempt = { reconciliation?: { observedAt: number; priorPhase: "failed" | "uncertain"; taskOutcome: "succeeded" | "failed"; confirmed: true } | null; id: string; phase: "submitting" | "running" | "uncertain" | "failed" | "deleted"; submittedAt: number; upid: string | null; retiredAt: number | null; note: string; review: DeletionReview };
 type Deletable = { instanceId: string; target: { node: string; vmid: number }; deletion?: DeletionReview | null; deletionAttempt?: DeletionAttempt | null };
@@ -40,15 +41,15 @@ export function DeletionExecution<T extends Deletable>({ record, connectionId, o
   return <section className="deletion-execution stack" aria-label="Deletion execution">
     {attempt ? <>
       <h4>{attempt.phase === "deleted" ? "Instance deleted and retired" : `Deletion · ${attempt.phase}`}</h4><p role="status">{attempt.note}</p>
-      {attempt.retiredAt && <p>Independently observed at {new Date(attempt.retiredAt * 1000).toLocaleString()}. The original definition and instance evidence remain saved for recreation; this does not monitor later VMID reuse.</p>}
+      {attempt.retiredAt && <p>Independently observed at {when(attempt.retiredAt)}. The original definition and instance evidence remain saved for recreation; this does not monitor later VMID reuse.</p>}
       {!["deleted", "failed"].includes(attempt.phase) && <button type="button" disabled={busy || connectionId === null} onClick={() => void run("read_proxmox_deletion")}>Read deletion status</button>}
       {attempt.upid && <details><summary>Deletion task</summary><p className="mono">{attempt.upid}</p></details>}
-      {attempt.phase === "uncertain" && !attempt.upid && <details><summary>Attach matching deletion task</summary><p>Inspect qmdestroy for VM {record.target.vmid} / {record.target.node} near {new Date(attempt.submittedAt * 1000).toLocaleString()}. Verify its target, action and time. No deletion will be resent.</p><form className="stack" onSubmit={attachTask}>
+      {attempt.phase === "uncertain" && !attempt.upid && <details><summary>Attach matching deletion task</summary><p>Inspect qmdestroy for VM {record.target.vmid} / {record.target.node} near {when(attempt.submittedAt)}. Verify its target, action and time. No deletion will be resent.</p><form className="stack" onSubmit={attachTask}>
         <label>Deletion UPID<input autoComplete="off" spellCheck={false} value={upid} disabled={busy || connectionId === null} onChange={event => { setUpid(event.target.value); setAttach(false); }} /></label>
         <label className="check"><input type="checkbox" checked={attach} disabled={busy || connectionId === null} onChange={event => setAttach(event.target.checked)} />I inspected this task’s target, deletion action and submission time.</label>
         <button disabled={busy || connectionId === null || !attach || !validTask}>Attach deletion task</button>
       </form></details>}
-      {attempt.reconciliation && <p>Independent reconciliation observed at {new Date(attempt.reconciliation.observedAt * 1000).toLocaleString()}. Prior recorded phase: {attempt.reconciliation.priorPhase}. Task outcome: {attempt.reconciliation.taskOutcome}.</p>}
+      {attempt.reconciliation && <p>Independent reconciliation observed at {when(attempt.reconciliation.observedAt)}. Prior recorded phase: {attempt.reconciliation.priorPhase}. Task outcome: {attempt.reconciliation.taskOutcome}.</p>}
       {attempt.upid && ["failed", "uncertain"].includes(attempt.phase) && <details className="deletion-reconciliation"><summary>Verify absence after failed or external cleanup</summary><div className="stack">
         <p>After inspecting or completing cleanup in Proxmox, verify the retained stopped task and the original VM/volume removal and preservation scope. This sends reads only. A missing/running task, remaining volume or incomplete visibility prevents retirement.</p>
         <label className="check"><input type="checkbox" checked={reconcileConsent} disabled={busy || connectionId === null} onChange={event => setReconcileConsent(event.target.checked)} />I inspected this target and request independent absence verification for this exact deletion attempt.</label>

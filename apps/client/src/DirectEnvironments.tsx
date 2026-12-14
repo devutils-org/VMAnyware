@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { DirectSshContext } from "./DirectSshContext";
 import type { ConsoleTarget } from "./Console";
 import type { GuestNetwork } from "./CreationGuestNetwork";
+import { when } from "./time";
 
 type Observation = { kind: "owned" | "identity_mismatch" | "not_visible" | "unavailable"; power: string | null; configurationChanged: boolean | null; locked: boolean | null; observedAt: number };
 type Environment = { recreatedFrom?: RecreationSource | null; origin?: "provisioned" | "incomplete_cleanup"; recreation?: Mapping | null; deletionAttempt?: DeletionAttempt | null; deletion?: DeletionReview | null; instanceId: string; operationId: string; endpoint: string; target: { node: string; vmid: number }; name: string; definitionHash: string; canonicalYaml: string; planHash: string; guestUser: string; provisioned: { network: GuestNetwork; observedAt: number } | null; observation: Observation | null };
@@ -65,9 +66,9 @@ export function DirectEnvironments({ native, connectionId = null, endpoint = nul
         const connected = connectionId !== null && endpoint === record.endpoint;
         return <article className="direct-operation stack" key={key(record)}>
           <h3>{record.name}</h3><p className="mono">{record.endpoint} · {record.target.node} / {record.target.vmid}</p>
-          {record.provisioned ? <p>Provisioned at {new Date(record.provisioned.observedAt * 1000).toLocaleString()}. Address then: <span className="mono">{record.provisioned.network.ipv4}</span> · user {record.guestUser}.</p> : <p>Incomplete creation retained for cleanup. Provisioning was never verified; no ready guest or usable address is claimed.</p>}
+          {record.provisioned ? <p>Provisioned at {when(record.provisioned.observedAt)}. Address then: <span className="mono">{record.provisioned.network.ipv4}</span> · user {record.guestUser}.</p> : <p>Incomplete creation retained for cleanup. Provisioning was never verified; no ready guest or usable address is claimed.</p>}
           {record.recreatedFrom && <RecreationLineage source={record.recreatedFrom} />}
-          {record.observation ? <div role="status"><p>{observationText(record.observation)}</p><p className="hint">Observed {new Date(record.observation.observedAt * 1000).toLocaleString()}; this is a dated read, not continuous monitoring.</p></div> : <p>No current observation is available. Any retained creation evidence remains historical.</p>}
+          {record.observation ? <div role="status"><p>{observationText(record.observation)}</p><p className="hint">Observed {when(record.observation.observedAt)}; this is a dated read, not continuous monitoring.</p></div> : <p>No current observation is available. Any retained creation evidence remains historical.</p>}
           <div className="actions-row"><button type="button" disabled={busy || !connected || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "observe")}>Observe saved instance</button><button type="button" disabled={busy || !connected || !openSsh || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "ssh")}>Prepare SSH for saved instance</button><button type="button" disabled={busy || !connected || !!record.deletionAttempt} onClick={() => void read(record, "delete_review")}>Review instance deletion</button></div>
           {!connected && <p className="hint">Connect to this exact Proxmox server to observe the instance or prepare SSH.</p>}
           <p className="hint">SSH preparation rechecks the owned running guest, retained configuration and MAC-bound address. Verify its host key and choose authentication in SSH sessions. A changed configuration requires inspection; the saved address is not used automatically.</p>

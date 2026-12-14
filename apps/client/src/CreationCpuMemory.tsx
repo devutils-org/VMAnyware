@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { clock } from "./time";
 
 export type ResourceStage = { id: string; phase: "review" | "submitting" | "applied" | "uncertain" | "cancelled"; cpu: number; memoryMiB: number; expiresAt: number };
 type ResourceOperation = { id: string; phase: string; note: string; resources?: ResourceStage };
@@ -30,7 +31,7 @@ export function CreationCpuMemory<T extends ResourceOperation>({ operation, conn
     {step && <p>{step.cpu} CPU · {step.memoryMiB} MiB RAM · {step.phase}</p>}
     {step?.phase === "review" && <>
       <p>One socket, the reviewed core/vCPU count, fixed memory, no CPU limit and no memory ballooning. The owned clone must remain stopped with no pending changes.</p>
-      <p className="hint">Review expires {new Date(step.expiresAt * 1000).toLocaleTimeString()}.</p>
+      <p className="hint">Review expires {clock(step.expiresAt)}.</p>
       <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} disabled={busy} />I approve these CPU and memory settings for this stopped clone.</label>
       <div className="actions-row"><button type="button" disabled={busy || !consent} onClick={() => void run("confirm_proxmox_cpu_memory")}>Apply CPU and memory</button><button type="button" disabled={busy} onClick={() => void run("cancel_proxmox_cpu_memory")}>Cancel CPU/memory review</button></div>
     </>}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DirectActionRequest } from "./DirectActions";
 import { invoke } from "@tauri-apps/api/core";
+import { when } from "./time";
 
 export type SnapshotTarget = { node: string; vmid: number; type: "qemu" | "lxc" };
 type Snapshot = { name: string; description: string; createdAt: number | null; includesRam: boolean | null; parent: string | null; providerState: string | null };
@@ -28,7 +29,7 @@ export function DirectSnapshots({ connectionId, target, onClose, onCreate, disab
       {snapshots?.length === 0 && <p>No snapshots returned for this machine.</p>}
       {snapshots?.map(snapshot => <article key={snapshot.name} className="direct-operation">
         <h3>{snapshot.name}</h3><p>{snapshot.description || "No description"}</p>
-        <p>{snapshot.createdAt ? new Date(snapshot.createdAt * 1000).toLocaleString() : "Creation time unknown"} · {snapshot.includesRam === null ? "RAM inclusion unknown" : snapshot.includesRam ? "Includes RAM" : "Disk state only"}</p>
+        <p>{snapshot.createdAt ? when(snapshot.createdAt) : "Creation time unknown"} · {snapshot.includesRam === null ? "RAM inclusion unknown" : snapshot.includesRam ? "Includes RAM" : "Disk state only"}</p>
         {snapshot.providerState === null && !!snapshot.createdAt && snapshot.includesRam !== true && (target.type !== "qemu" || snapshot.includesRam === false)
           ? <button type="button" disabled={disabled || busy} onClick={() => onCreate({ target, action: "restore", snapshotName: snapshot.name })}>Review restoration</button>
           : <p className="hint">{snapshot.providerState !== null ? "Restoration is unavailable while this snapshot has a provider state." : !snapshot.createdAt ? "Restoration is unavailable because the creation time is unknown." : snapshot.includesRam === true ? "Restoration of snapshots containing RAM is not supported." : "Restoration is unavailable because RAM inclusion is unknown."}</p>}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { clock } from "./time";
 
 export type DiskStage = { id: string; phase: "review" | "submitting" | "running" | "applied" | "uncertain" | "failed" | "cancelled"; device: string; volume: string; sourceBytes: number; targetBytes: number; expiresAt: number; upid: string | null };
 type DiskOperation = { id: string; phase: string; note: string; target: { vmid: number; node: string }; disk?: DiskStage };
@@ -29,7 +30,7 @@ export function CreationPrimaryDisk<T extends DiskOperation>({ operation, connec
     {step && <><p className="mono">{step.device} · {step.volume}</p><p>{(step.sourceBytes / 1024 ** 3).toFixed(1)} → {(step.targetBytes / 1024 ** 3).toFixed(1)} GiB · {step.phase}</p></>}
     {step?.phase === "review" && <>
       <p>The owned clone stays stopped. The size is absolute; shrinking is refused. Guest partitions and filesystems are verified separately.</p>
-      <p className="hint">Review expires {new Date(step.expiresAt * 1000).toLocaleTimeString()}.</p>
+      <p className="hint">Review expires {clock(step.expiresAt)}.</p>
       <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} disabled={busy} />I approve this exact primary volume and target size on VM {operation.target.vmid}.</label>
       <div className="actions-row"><button type="button" disabled={busy || !consent} onClick={() => void run("confirm_proxmox_primary_disk")}>{step.sourceBytes === step.targetBytes ? "Confirm existing disk size" : "Expand primary disk"}</button><button type="button" disabled={busy} onClick={() => void run("cancel_proxmox_primary_disk")}>Cancel disk review</button></div>
     </>}

@@ -4,6 +4,7 @@ import { CreationGuestNetwork, type GuestNetwork } from "./CreationGuestNetwork"
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SeedInspection } from "./CreationSeedRegeneration";
+import { clock, when } from "./time";
 export type FirstStartStage = { id: string; phase: "review" | "submitting" | "running" | "started" | "uncertain" | "failed" | "cancelled"; expected: SeedInspection; expiresAt: number; submittedAt: number | null; upid: string | null; guestNetwork?: GuestNetwork; cloudProbe?: CloudProbeStage };
 type FirstStartOperation = { id: string; note: string; target: { node: string; vmid: number }; firstStart?: FirstStartStage; packages?: PackageStage };
 export function CreationFirstStart<T extends FirstStartOperation>({ operation, connectionId, onUpdate }: { operation: T; connectionId: number; onUpdate: (operation: T) => void }) {
@@ -37,14 +38,14 @@ export function CreationFirstStart<T extends FirstStartOperation>({ operation, c
     {stage?.phase==="review"&&<>
       <p>Start this owned stopped clone once, after rechecking the configuration and generated previews against the verified seed regeneration. Starting does not prove that the guest is ready.</p>
       <details><summary>First-start fingerprints</summary><p style={{overflowWrap:"anywhere"}}>Configuration: {stage.expected.configDigest}<br/>User data SHA-256: {stage.expected.userDataHash}<br/>Network data SHA-256: {stage.expected.networkDataHash}</p></details>
-      <p className="hint">Review expires {new Date(stage.expiresAt*1000).toLocaleTimeString()}.</p>
+      <p className="hint">Review expires {clock(stage.expiresAt)}.</p>
       <label className="check"><input type="checkbox" checked={consent} disabled={busy} onChange={event=>setConsent(event.target.checked)}/>I approve first start of VM {operation.target.vmid} on {operation.target.node}.</label>
       <div className="actions-row"><button type="button" disabled={busy||!consent} onClick={()=>void run("confirm_proxmox_first_start")}>Start reviewed clone</button><button type="button" disabled={busy} onClick={()=>void run("cancel_proxmox_first_start")}>Cancel first-start review</button></div>
     </>}
     {(stage?.phase==="running"||stage?.phase==="submitting"||(stage?.phase==="uncertain"&&stage.upid))&&<button type="button" disabled={busy} onClick={()=>void run("read_proxmox_action")}>Read first-start task</button>}
     {stage?.upid&&<details><summary>First-start task details</summary><p className="mono">{stage.upid}</p></details>}
     {stage?.phase==="uncertain"&&<><p>First-start outcome is uncertain. Do not start again. Inspect the target and task in Proxmox.</p>{!stage.upid&&<details><summary>Attach matching first-start task</summary>
-      <p>Find the qmstart task for VM {operation.target.vmid} on {operation.target.node}. Verify its submission time {stage.submittedAt?new Date(stage.submittedAt*1000).toLocaleString():"in the retained operation"}. Attaching only reads the task.</p>
+      <p>Find the qmstart task for VM {operation.target.vmid} on {operation.target.node}. Verify its submission time {stage.submittedAt?when(stage.submittedAt):"in the retained operation"}. Attaching only reads the task.</p>
       <form className="stack" onSubmit={attach}><label>First-start UPID<input value={upid} disabled={busy} onChange={event=>{setUpid(event.target.value);setAttachConsent(false);}} autoComplete="off" spellCheck={false}/></label>
       <label className="check"><input type="checkbox" checked={attachConsent} disabled={busy} onChange={event=>setAttachConsent(event.target.checked)}/>I verified the target, qmstart action and submission time in Proxmox.</label><button disabled={busy||!validTask||!attachConsent}>Attach first-start task</button></form>
     </details>}</>}

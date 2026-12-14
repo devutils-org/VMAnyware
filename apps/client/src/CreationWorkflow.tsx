@@ -1,6 +1,7 @@
 import { FirmwareInfo, type Firmware } from "./FirmwareInfo";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { clock } from "./time";
 
 export type Workflow = {
   id: string; phase: "review" | "active" | "paused" | "blocked" | "complete";
@@ -132,7 +133,7 @@ export function CreationWorkflow<T extends WorkflowOperation>({ operation, conne
           <p>Packages: {effects.packages.length ? effects.packages.join(", ") : "None"}</p>
           <p style={{ overflowWrap: "anywhere" }}>Instance: {effects.instanceId}<br />Definition: {effects.definitionHash}<br />Plan: {effects.planHash}<br />Execution effects: {flow.effectsHash}</p>
         </details>
-        <p>Review expires {new Date(flow.reviewExpiresAt * 1000).toLocaleTimeString()}. Execution approval lasts thirty minutes on this app launch and connection. Foreground pauses do not cancel accepted tasks. Unexpected or uncertain outcomes stop execution without replay or automatic cleanup. Snapshots do not guarantee application consistency or constitute independent backups. SSH trust and key use remain separate.</p>
+        <p>Review expires {clock(flow.reviewExpiresAt)}. Execution approval lasts thirty minutes on this app launch and connection. Foreground pauses do not cancel accepted tasks. Unexpected or uncertain outcomes stop execution without replay or automatic cleanup. Snapshots do not guarantee application consistency or constitute independent backups. SSH trust and key use remain separate.</p>
         <label className="check"><input type="checkbox" disabled={busy} checked={defaultUser} onChange={event => setDefaultUser(event.target.checked)} />I verified that {effects.guestUser} is the selected image’s default Cloud-Init user.</label>
         <label className="check"><input type="checkbox" disabled={busy} checked={consent} onChange={event => setConsent(event.target.checked)} />I approve all listed effects for VM {effects.target.vmid} on {effects.target.node}, including any remaining steps.</label>
         <button className="primary" type="button" disabled={busy || !consent || !defaultUser} onClick={() => void run("approve_proxmox_workflow")}>Approve and provision environment</button>

@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CreationCpuMemory, type ResourceStage } from "./CreationCpuMemory";
 import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
 import { invoke } from "@tauri-apps/api/core";
+import { when } from "./time";
 
 export type DirectActionRequest = { target: { node: string; vmid: number; type: "qemu" | "lxc" }; action: "start" | "shutdown" | "snapshot" | "restore"; snapshotName?: string; snapshot?: { name: string; description: string } };
 type Operation = WorkflowEvidence & ProvisioningEvidence & { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage } & Omit<DirectActionRequest, "snapshot" | "action"> & { action: DirectActionRequest["action"] | "create"; creationConfirmed?: boolean; id: string; endpoint: string; name: string; phase: "review" | "submitting" | "running" | "cloned" | "resources_configured" | "disk_configured" | "cloud_init_configured" | "provisioned" | "succeeded" | "failed" | "uncertain" | "cancelled" | "acknowledged"; createdAt: number; expiresAt: number; upid: string | null; note: string; snapshot?: { request: { name: string; description: string }; power: string }; restore?: { snapshot: { name: string; description: string; createdAt: number } }; creation?: { canonicalYaml?: string; instanceId: string; planHash: string; inputs?: { recreationSource?: RecreationSource | null; request: { templateVmid: number } } } };
@@ -166,7 +167,7 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
     <span className="activity-summary-meta mono">{operation.target.vmid} · {new Date(operation.createdAt * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
   </>;
   const details = (operation: Operation) => <>
-        <p className="mono">{operation.target.node} · {operation.target.vmid} · {new Date(operation.createdAt * 1000).toLocaleString()}</p>
+        <p className="mono">{operation.target.node} · {operation.target.vmid} · {when(operation.createdAt)}</p>
         {operation.creation && <p className="mono">Instance {operation.creation.instanceId} · plan {operation.creation.planHash}</p>}
         {operation.creation?.inputs?.recreationSource && <RecreationLineage source={operation.creation.inputs.recreationSource} />}
         {operation.restore && <p>Restore snapshot: <strong>{operation.restore.snapshot.name}</strong></p>}
@@ -215,7 +216,7 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
       {review && <><h2 id="direct-confirm-title">{actionLabel(review.action)} this machine?</h2>
         <p><strong>{review.name || `Machine ${review.target.vmid}`}</strong></p><p className="mono">{review.endpoint}<br />{review.target.node} · {review.target.vmid} · {review.target.type === "lxc" ? "Container" : "VM"}</p>
         {review.snapshot && <><p>Snapshot: <strong>{review.snapshot.request.name}</strong></p><p>{review.snapshot.request.description || "No description"}</p><p>Disk state only; no RAM. Application consistency is not guaranteed. A snapshot is not an independent backup.</p></>}
-        {review.restore && <><p>Restore snapshot: <strong>{review.restore.snapshot.name}</strong></p><p>{review.restore.snapshot.description || "No description"} · {new Date(review.restore.snapshot.createdAt * 1000).toLocaleString()}</p>
+        {review.restore && <><p>Restore snapshot: <strong>{review.restore.snapshot.name}</strong></p><p>{review.restore.snapshot.description || "No description"} · {when(review.restore.snapshot.createdAt)}</p>
           <p className="error">Changes made after this snapshot will be lost. This restores disk state only. The machine will remain stopped.</p>
           <label className="check"><input id="direct-restore-consent" type="checkbox" checked={lossAccepted} onChange={event => setLossAccepted(event.target.checked)} disabled={working} />I accept losing changes since snapshot {review.restore.snapshot.name} on machine {review.target.vmid}.</label></>}
         <p>{review.action === "restore" ? "Restore only this reviewed snapshot. After completion, independently verify guest contents before resuming work." : review.action === "snapshot" ? "Create this named snapshot using the reviewed configuration and current storage support." : review.action === "shutdown" ? "Request a graceful shutdown. Running work may be interrupted. The app will not force the machine off." : "Start this machine using its current configuration."}</p>

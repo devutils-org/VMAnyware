@@ -3,6 +3,7 @@ import { CreationFirstStart, type FirstStartStage } from "./CreationFirstStart";
 import { CreationSeedRegeneration, type SeedInspection, type SeedRegeneration } from "./CreationSeedRegeneration";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { clock, when } from "./time";
 
 export type CloudInitStage = { id: string; phase: "review" | "submitting" | "applied" | "uncertain" | "cancelled"; network: string; guestUser: string; keys: string[]; expiresAt: number; seed?: SeedInspection; regeneration?: SeedRegeneration };
 type CloudInitOperation = { id: string; phase: string; note: string; target: { node: string; vmid: number }; firstStart?: FirstStartStage; packages?: PackageStage; cloudInit?: CloudInitStage };
@@ -36,7 +37,7 @@ export function CreationCloudInit<T extends CloudInitOperation>({ operation, con
     {step?.phase === "review" && <>
       <p>DHCP, NoCloud and public SSH keys. Preserve the existing VirtIO MAC and firewall setting, or create a local MAC with firewall enabled when no interface exists. Clear custom Cloud-Init, password, user and DNS overrides; let the image use its default user and DHCP DNS. Disable automatic Cloud-Init package upgrades.</p>
       <details><summary>Reviewed public SSH keys</summary>{step.keys.map(key => <p key={key} style={{ overflowWrap: "anywhere" }}>{key}</p>)}</details>
-      <p className="hint">Review expires {new Date(step.expiresAt * 1000).toLocaleTimeString()}.</p>
+      <p className="hint">Review expires {clock(step.expiresAt)}.</p>
       <label className="check"><input type="checkbox" checked={defaultUser} onChange={event => setDefaultUser(event.target.checked)} disabled={busy} />I verified that {step.guestUser} is this image's default Cloud-Init user.</label>
       <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} disabled={busy} />I approve these network and Cloud-Init settings for this stopped clone.</label>
       <div className="actions-row"><button type="button" disabled={busy || !consent || !defaultUser} onClick={() => void run("confirm_proxmox_cloud_init")}>Apply network and Cloud-Init</button><button type="button" disabled={busy} onClick={() => void run("cancel_proxmox_cloud_init")}>Cancel network/Cloud-Init review</button></div>
@@ -46,7 +47,7 @@ export function CreationCloudInit<T extends CloudInitOperation>({ operation, con
       <button type="button" disabled={busy || !!(operation.firstStart && operation.firstStart.phase !== "cancelled") || !!(step.regeneration && !["cancelled", "verified"].includes(step.regeneration.phase))} onClick={() => void run("inspect_proxmox_cloud_init_seed")}>Inspect generated Cloud-Init previews</button>
       <p className="hint">Read-only check of Proxmox's generated user/network previews. It does not read the attached ISO, regenerate it or verify the guest. The selected default username still depends on the image attestation.</p>
       {!seedHidden && step.seed && <div role="status">
-        <p>Generated previews matched at {new Date(step.seed.observedAt * 1000).toLocaleString()}. This saved observation does not prove current content or guest readiness.</p>
+        <p>Generated previews matched at {when(step.seed.observedAt)}. This saved observation does not prove current content or guest readiness.</p>
         <details><summary>Saved preview fingerprints</summary><p style={{ overflowWrap: "anywhere" }}>Configuration: {step.seed.configDigest}<br />User data SHA-256: {step.seed.userDataHash}<br />Network data SHA-256: {step.seed.networkDataHash}</p></details>
       </div>}
       <p>{operation.note}</p>

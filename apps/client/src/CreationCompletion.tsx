@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { CreationGuestNetwork, type GuestNetwork } from "./CreationGuestNetwork";
+import { when } from "./time";
 
 export type ProvisioningEvidence = { provisioned?: { network: GuestNetwork; observedAt: number } };
 type CompletionOperation = ProvisioningEvidence & { id: string; note: string; firstStart?: { guestNetwork?: GuestNetwork } };
@@ -20,7 +21,7 @@ export function CreationCompletion<T extends CompletionOperation>({ operation, c
   const proof = operation.provisioned;
   return <section className="creation-completion stack"><h4>{proof ? "Provisioning completed" : "Finish provisioning"}</h4>
     {proof ? <>
-      <p role="status">Provisioned at {new Date(proof.observedAt * 1000).toLocaleString()}. Cloud-Init, declared packages and the definition’s snapshot requirement passed their retained checks.</p>
+      <p role="status">Provisioned at {when(proof.observedAt)}. Cloud-Init, declared packages and the definition’s snapshot requirement passed their retained checks.</p>
       <p>Guest address observed then: <span className="mono">{proof.network.ipv4}</span> on {proof.network.interface}.</p>
       <p>This saved result does not track current VM health or prove SSH access. Refresh the guest address before connecting; verify the SSH host key and choose your key in SSH sessions.</p>
       <CreationGuestNetwork operation={operation} connectionId={connectionId} onUpdate={onUpdate} />

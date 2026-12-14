@@ -1,3 +1,4 @@
+import { clock, when } from "./time";
 export type DeletionReview = {
   id: string; instanceId: string; endpoint: string; target: { node: string; vmid: number };
   observedAt: number; expiresAt: number; executionEnabled: false;
@@ -12,7 +13,7 @@ export type DeletionReview = {
 export function DeletionReviewDetails({ review }: { review: DeletionReview }) {
   return <section className="deletion-review stack" aria-label="Read-only deletion review"><h4>Read-only deletion review</h4>
     <p role="status">VM {review.target.vmid} / {review.target.node} was observed stopped with matching retained identity and a stable supported deletion scope.</p>
-    <p>Observed {new Date(review.observedAt * 1000).toLocaleString()} · review expires {new Date(review.expiresAt * 1000).toLocaleTimeString()}. This saved read is not permission to delete and does not prove the target is still unchanged.</p>
+    <p>Observed {when(review.observedAt)} · review expires {clock(review.expiresAt)}. This saved read is not permission to delete and does not prove the target is still unchanged.</p>
     <h5>Candidate volume effects</h5>
     {review.scope.volumes.length ? <ul>{review.scope.volumes.map(volume => <li key={volume.volume}><span className="mono">{volume.volume}</span> · {volume.effect === "fleecing_cleanup" ? "fleecing-image cleanup" : "owned-volume removal"} · owner VMID verified<br /><span className="hint">{volume.references.join(", ")}</span></li>)}</ul> : <p>No candidate image volumes were found in the inspected configurations.</p>}
     <p>Snapshot metadata: {review.scope.snapshots.length ? review.scope.snapshots.join(", ") : "None"}.</p>

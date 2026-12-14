@@ -10,6 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { CreationCpuMemory, type ResourceStage } from "./CreationCpuMemory";
 import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
 import type { CreationOptions } from "./CreationResources";
+import { clock } from "./time";
 
 type Definition = { name: string; hash: string };
 export type Mapping = { definitionName: string; definitionHash: string; node: string; templateVmid: number; targetVmid: number; storage: string; bridge: string; vlanTag?: number | null; diskDevice: string; guestUser: string };
@@ -129,7 +130,7 @@ export function CreationPlan({ resources, recreation }: { resources: CreationOpt
         <button type="button" disabled={!Object.values(attestation).every(Boolean)} onClick={() => void saveReview()}>Save creation review</button>
       </fieldset>}
     </div>}
-    {review && <div className="saved-creation-review stack"><h3>{review.phase === "review" ? "Creation review saved · no VM created" : `Creation · ${review.phase.replace(/_/g," ")}`}</h3><p>Target {review.target.node} / {review.target.vmid} · review expires {new Date(review.expiresAt * 1000).toLocaleTimeString()}</p><p className="mono">Instance {review.creation.instanceId}</p><p role="status">{review.note}</p>
+    {review && <div className="saved-creation-review stack"><h3>{review.phase === "review" ? "Creation review saved · no VM created" : `Creation · ${review.phase.replace(/_/g," ")}`}</h3><p>Target {review.target.node} / {review.target.vmid} · review expires {clock(review.expiresAt)}</p><p className="mono">Instance {review.creation.instanceId}</p><p role="status">{review.note}</p>
       {review.phase !== "provisioned" && <CreationWorkflow operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}
       {review.phase === "provisioned" ? <CreationCompletion operation={review} connectionId={resources.connectionId} onUpdate={setReview} /> : manualWorkflowAvailable(review) && <details className="manual-provisioning"><summary>Manual stage controls and recovery</summary>
       {review.phase === "review" ? <>

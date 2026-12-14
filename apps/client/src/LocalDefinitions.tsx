@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import example from "../../../examples/kernel-lab.yaml?raw";
 import { Icon } from "./icons";
 import { Modal } from "./Modal";
+import { when } from "./time";
 
 type DefinitionRecord = { name: string; yaml: string; hash: string; revision: number; createdAt: number };
 
@@ -56,7 +57,7 @@ export function LocalDefinitions({ native }: { native: boolean }) {
     </div></section>
     <section className="panel"><div className="panel-header"><h2>Saved on this device</h2></div><div className="panel-body stack">
       {!records.length && <div className="definition-empty"><h3>Your next environment starts here.</h3><p>No local definitions saved yet.</p><p className="hint">Give the example a name, add your public SSH key, then validate and save it.</p></div>}
-      {records.map(record => <article key={record.name} className="direct-operation definition-record"><h3>{record.name}</h3><p className="mono">SHA-256 {record.hash}</p><p>Revision {record.revision} · {new Date(record.createdAt * 1000).toLocaleString()}</p>
+      {records.map(record => <article key={record.name} className="direct-operation definition-record"><h3>{record.name}</h3><p className="mono">SHA-256 {record.hash}</p><p>Revision {record.revision} · {when(record.createdAt)}</p>
         <div className="actions-row definition-actions">
           <button type="button" disabled={busy} title="Load this definition into the editor" onClick={() => { setYaml(record.yaml); setNotice(`Loaded canonical YAML for ${record.name}. Copy it from the editor to keep a backup.`); setError(""); }}><Icon name="load" />Load<span className="sr-only"> {record.name}</span></button>
           <button type="button" className="danger" aria-haspopup="dialog" disabled={!native || busy} title="Remove this definition from this device" onClick={() => { setRemoval(record); setError(""); setNotice(""); }}><Icon name="trash" />Remove<span className="sr-only"> {record.name}</span></button>

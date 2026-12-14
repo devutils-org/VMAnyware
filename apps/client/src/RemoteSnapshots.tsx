@@ -3,6 +3,7 @@ import { RemoteRestoreRecovery } from "./RemoteRestoreRecovery";
 import { RemoteSnapshotRecovery } from "./RemoteSnapshotRecovery";
 import { invoke } from "@tauri-apps/api/core";
 import { useAutoRun } from "./actionFlow";
+import { when } from "./time";
 
 type Target = { id: string; definitionName: string; providerReference: { scopeId: string; node: string; vmid: number } };
 type Snapshot = { name: string; description: string; createdAt: number | null; includesRam: boolean | null; parent: string | null; providerState: string | null };
@@ -36,7 +37,7 @@ export function RemoteSnapshots({ connectionId, environment, disabled, restoreDi
         <strong>{snapshot.name}</strong>
         {onRestore && <button type="button" aria-label={`Review restore ${snapshot.name} for VM ${listing.vmid}`} disabled={disabled || restoreDisabled} onClick={() => onRestore(snapshot.name)}>Restore…</button>}
         <p>{snapshot.description || "No description."}</p>
-        <p>Created: {snapshot.createdAt ? new Date(snapshot.createdAt * 1000).toLocaleString() : "Unknown"} · RAM: {snapshot.includesRam === null ? "Unknown" : snapshot.includesRam ? "Included" : "Not included"}</p>
+        <p>Created: {snapshot.createdAt ? when(snapshot.createdAt) : "Unknown"} · RAM: {snapshot.includesRam === null ? "Unknown" : snapshot.includesRam ? "Included" : "Not included"}</p>
         {snapshot.parent && <p>Parent: {snapshot.parent}</p>}
         {snapshot.providerState && <p role="alert">Provider state: {snapshot.providerState}. This snapshot may be incomplete.</p>}
       </li>)}</ul>}
