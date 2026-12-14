@@ -177,7 +177,7 @@ impl DirectProxmox {
         self.journal.edit(|ops| {
             let saved=ops.iter_mut().find(|saved|saved.id==id&&saved.endpoint==endpoint).ok_or(INVALID)?;
             if saved.first_start.as_ref().is_some_and(|stage|stage.phase!=StartPhase::Cancelled){return Err(INVALID.into());}
-            saved.first_start=Some(FirstStart{cloud_probe:None,guest_network:None,network_check:None,id:uuid::Uuid::new_v4().to_string(),phase:StartPhase::Review,expected,expires_at:now()+120,launch:self.journal.launch.clone(),connection,submitted_at:None,upid:None});
+            saved.first_start=Some(FirstStart{cloud_probe:None,guest_network:None,network_check:None,id:uuid::Uuid::new_v4().to_string(),phase:StartPhase::Review,expected,expires_at:now()+crate::proxmox_direct::actions::PROVISIONING_REVIEW_SECONDS,launch:self.journal.launch.clone(),connection,submitted_at:None,upid:None});
             saved.note="Review first start of the configured owned clone. Guest readiness will require separate checks.".into();Ok(saved.clone())
         })
     }

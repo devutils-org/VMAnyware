@@ -14,6 +14,9 @@ const STORAGE: &str =
 const INVALID: &str = "This action or task does not match the reviewed Proxmox machine.";
 const UNKNOWN: &str = "The outcome is unknown. Do not repeat this action. Check its task in Proxmox and attach the task ID to resume tracking.";
 const MAX_JOURNAL: u64 = 2 * 1024 * 1024;
+/// Review window for creation and provisioning stages, which only change the instance
+/// this app is creating (ADR 0145). Lifecycle, restore and deletion keep 120 seconds.
+const PROVISIONING_REVIEW_SECONDS: u64 = 600;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -928,7 +931,7 @@ impl DirectProxmox {
             action: Action::Create,
             phase: Phase::Review,
             created_at: now(),
-            expires_at: now() + 120,
+            expires_at: now() + PROVISIONING_REVIEW_SECONDS,
             upid: None,
             note: "Creation review saved. No clone has been submitted.".into(),
             config_digest: creation.digest().into(),

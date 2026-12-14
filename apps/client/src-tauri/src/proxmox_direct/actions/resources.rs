@@ -157,7 +157,7 @@ impl DirectProxmox {
             digest,
             cpu: desired.cpu,
             memory_mib: desired.memory_mib,
-            expires_at: now() + 120,
+            expires_at: now() + crate::proxmox_direct::actions::PROVISIONING_REVIEW_SECONDS,
             launch: self.journal.launch.clone(),
             connection,
             confirmed: false,

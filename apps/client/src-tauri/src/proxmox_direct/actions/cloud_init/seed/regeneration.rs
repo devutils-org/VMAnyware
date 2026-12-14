@@ -139,7 +139,7 @@ impl DirectProxmox {
                 id: uuid::Uuid::new_v4().to_string(),
                 phase: RegenerationPhase::Review,
                 expected,
-                expires_at: now() + 120,
+                expires_at: now() + crate::proxmox_direct::actions::PROVISIONING_REVIEW_SECONDS,
                 launch: self.journal.launch.clone(),
                 connection,
                 confirmed: false,

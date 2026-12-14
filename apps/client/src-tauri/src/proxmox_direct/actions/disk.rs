@@ -242,7 +242,7 @@ impl DirectProxmox {
             source_bytes: size,
             target_bytes: target,
             created_at: now(),
-            expires_at: now() + 120,
+            expires_at: now() + crate::proxmox_direct::actions::PROVISIONING_REVIEW_SECONDS,
             launch: self.journal.launch.clone(),
             connection,
             confirmed: false,

@@ -257,7 +257,7 @@ impl DirectProxmox {
         self.journal.edit(|ops| {
             let saved=ops.iter_mut().find(|saved|saved.id==id&&saved.endpoint==endpoint).ok_or(INVALID)?;
             if saved.post_snapshot.as_ref().is_some_and(|s|s.phase!=SnapshotPhase::Cancelled){return Err(INVALID.into());}
-            saved.post_snapshot=Some(PostSnapshot{id:uuid::Uuid::new_v4().to_string(),phase:if wanted{SnapshotPhase::Review}else{SnapshotPhase::NotRequested},request,digest,config_hash:hash,after_digest:None,created_at:now(),expires_at:now()+120,launch:self.journal.launch.clone(),connection,confirmed:false,upid:None});
+            saved.post_snapshot=Some(PostSnapshot{id:uuid::Uuid::new_v4().to_string(),phase:if wanted{SnapshotPhase::Review}else{SnapshotPhase::NotRequested},request,digest,config_hash:hash,after_digest:None,created_at:now(),expires_at:now()+crate::proxmox_direct::actions::PROVISIONING_REVIEW_SECONDS,launch:self.journal.launch.clone(),connection,confirmed:false,upid:None});
             saved.note=if wanted{"Review the definition-requested disk-only provisioning snapshot."}else{"The saved definition does not request a provisioning snapshot. No snapshot was created."}.into();Ok(saved.clone())
         })
     }

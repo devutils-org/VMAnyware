@@ -332,7 +332,7 @@ impl DirectProxmox {
         self.journal.edit(|ops| {
             let saved=ops.iter_mut().find(|saved|saved.id==id&&saved.endpoint==endpoint).ok_or(INVALID)?;
             if saved.packages.as_ref().is_some_and(|p|p.phase!=PackagePhase::Cancelled){return Err(INVALID.into());}
-            saved.packages=Some(Packages{id:uuid::Uuid::new_v4().to_string(),phase:PackagePhase::Review,declarations:values,expires_at:now()+120,launch:self.journal.launch.clone(),connection,confirmed:false,deadline:None,install_pid:None,verify_pid:None,observed_at:None});
+            saved.packages=Some(Packages{id:uuid::Uuid::new_v4().to_string(),phase:PackagePhase::Review,declarations:values,expires_at:now()+crate::proxmox_direct::actions::PROVISIONING_REVIEW_SECONDS,launch:self.journal.launch.clone(),connection,confirmed:false,deadline:None,install_pid:None,verify_pid:None,observed_at:None});
             saved.note="Review the exact saved Debian package declarations and the separate installed-state verification.".into();Ok(saved.clone())
         })
     }

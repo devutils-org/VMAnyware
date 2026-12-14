@@ -395,7 +395,7 @@ impl DirectProxmox {
             keys: definition
                 .normalized_public_keys()
                 .map_err(|error| error.to_string())?,
-            expires_at: now() + 120,
+            expires_at: now() + crate::proxmox_direct::actions::PROVISIONING_REVIEW_SECONDS,
             launch: self.journal.launch.clone(),
             connection,
             confirmed: false,

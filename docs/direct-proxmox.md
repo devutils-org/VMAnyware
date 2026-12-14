@@ -342,7 +342,7 @@ fingerprint and an application-generated instance identity in Activity.
 The statements start unchecked; changing plan inputs resets them.
 
 This preparatory review creates no VM. Its own panel or Activity can cancel
-it. It expires after two minutes or an app restart without replay. Unfinished
+it. It expires after ten minutes or an app restart without replay. Unfinished
 reviews exclude the same target VMID across nodes for this Proxmox endpoint.
 Hashes/schema are checked when the private journal is loaded. Completed creation,
 clone dispatch, configuration and guest readiness are not implemented by this
@@ -377,7 +377,7 @@ For an owned stopped clone, use Review CPU and memory in the creation panel or
 Activity. The exact retained definition supplies the CPU/memory values.
 Review one socket, cores/vCPUs, unlimited CPU scheduling and fixed memory without
 ballooning, then separately approve Apply CPU and memory. Unsubmitted reviews can
-be cancelled, expire after two minutes or are cancelled on app restart; the
+be cancelled, expire after ten minutes or are cancelled on app restart; the
 creation and VMID remain retained.
 
 The native update checks ownership, stopped state, current digest and no pending
@@ -456,7 +456,7 @@ Native confirmation rechecks the owned stopped clone/digest, resources, disk,
 Cloud-Init volume and bridge before one retained config PUT. Exact GET readback
 records settings verified. Lost replies never permit another PUT: Read
 network/Cloud-Init settings performs reads only and may reconcile after restart.
-Unsubmitted reviews can be cancelled and expire after two minutes or restart.
+Unsubmitted reviews can be cancelled and expire after ten minutes or restart.
 
 Settings verified does not mean ready. Generated seed inspection/regeneration,
 boot, packages and actual SSH/readiness remain pending; this step never starts
@@ -520,7 +520,7 @@ and attach its matching qmstart UPID, verifying node/VMID/action/submission time
 with separate consent. The app checks its scope/time and reads the task before
 saving it. Known task post-checks may be read again; a failed task or missing-task
 uncertainty requires inspection and never triggers retry/cleanup. Unsubmitted
-reviews can be cancelled and expire after two minutes or restart. Seed inspection
+reviews can be cancelled and expire after ten minutes or restart. Seed inspection
 is blocked while first start is in progress or after it was dispatched. See
 [ADR 0113](decisions/0113-direct-first-start.md).
 

@@ -15,7 +15,7 @@ use post_snapshot::SnapshotPhase;
 use resources::ResourcePhase;
 use sha2::{Digest, Sha256};
 
-const REVIEW_SECONDS: u64 = 120;
+const REVIEW_SECONDS: u64 = super::PROVISIONING_REVIEW_SECONDS;
 const RUN_SECONDS: u64 = 1800;
 const GUEST_SECONDS: u64 = 300;
 const MAX_PROBES: u8 = 30;

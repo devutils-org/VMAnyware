@@ -271,7 +271,7 @@ impl DirectProxmox {
                 id: uuid::Uuid::new_v4().to_string(),
                 phase: ProbePhase::Review,
                 digest: stage.expected.config_digest.clone(),
-                expires_at: now() + 120,
+                expires_at: now() + crate::proxmox_direct::actions::PROVISIONING_REVIEW_SECONDS,
                 launch: self.journal.launch.clone(),
                 connection,
                 deadline: None,
