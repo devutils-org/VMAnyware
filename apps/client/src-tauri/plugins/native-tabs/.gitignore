@@ -1,0 +1,5 @@
+/.tauri
+/.build
+/permissions/schemas
+/ios/.build
+/ios/.swiftpm

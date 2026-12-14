@@ -1,5 +1,10 @@
 [workspace]
-members = ["apps/client/src-tauri", "server", "crates/definition"]
+members = [
+    "apps/client/src-tauri",
+    "apps/client/src-tauri/plugins/native-tabs",
+    "server",
+    "crates/definition",
+]
 resolver = "2"
 
 [workspace.package]

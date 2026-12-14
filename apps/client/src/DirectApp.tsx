@@ -1,5 +1,6 @@
 import { DirectSshContext } from "./DirectSshContext";
 import { useEffect, useRef, useState } from "react";
+import { addPluginListener, invoke } from "@tauri-apps/api/core";
 import { DirectWorkspace } from "./DirectWorkspace";
 import { Console, type Session, type ConsoleTarget } from "./Console";
 import { Keychain } from "./Keychain";
@@ -8,9 +9,20 @@ import { LocalDefinitions } from "./LocalDefinitions";
 import { BrandMark } from "./BrandMark";
 import { Icon } from "./icons";
 
+type View = "machines" | "sessions" | "keys" | "definitions";
+
+/** System tab bar (Liquid Glass on iOS 26+); the iOS-only native plugin rejects elsewhere. */
+const NATIVE_TABS: { id: View; title: string; symbol: string }[] = [
+  { id: "machines", title: "Machines", symbol: "server.rack" },
+  { id: "definitions", title: "Definitions", symbol: "doc.text" },
+  { id: "sessions", title: "SSH", symbol: "terminal" },
+  { id: "keys", title: "Keys", symbol: "key" },
+];
+const COMPACT = "(max-width: 760px)";
+
 /** Proxmox and guest SSH have independent connections and lifetimes. */
 export function DirectApp({ native }: { native: boolean }) {
-  const [view, setView] = useState<"machines" | "sessions" | "keys" | "definitions">("machines");
+  const [view, setView] = useState<View>("machines");
   const [sshDraft, setSshDraft] = useState<{ target: ConsoleTarget; revision: number } | null>(null);
   const currentView = useRef(view);
   useEffect(() => { currentView.current = view; }, [view]);
@@ -19,6 +31,50 @@ export function DirectApp({ native }: { native: boolean }) {
   const [maximized, setMaximized] = useState(false);
   const fullWindow = view === "sessions" && maximized && sessions.length > 0;
   const shell = useRef<HTMLDivElement>(null);
+  const [nativeTabs, setNativeTabs] = useState(false);
+  const [compact, setCompact] = useState(() => window.matchMedia(COMPACT).matches);
+  useEffect(() => {
+    const query = window.matchMedia(COMPACT);
+    const update = () => setCompact(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  useEffect(() => {
+    if (!native) return;
+    const listener = addPluginListener<{ id: View }>("native-tabs", "select", ({ id }) => {
+      if (NATIVE_TABS.some(tab => tab.id === id)) setView(id);
+    }).catch(() => null);
+    return () => { void listener.then(handle => handle?.unregister()); };
+  }, [native]);
+  // Like Instagram: the tab bar shrinks while scrolling down and returns on the way up.
+  useEffect(() => {
+    if (!nativeTabs) return;
+    let compact = false;
+    const last = new WeakMap<EventTarget, number>();
+    const apply = (next: boolean) => {
+      if (next === compact) return;
+      compact = next;
+      void invoke("plugin:native-tabs|set_compact", { compact }).catch(() => undefined);
+    };
+    const scrolled = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || target.closest(".xterm")) return;
+      const top = target.scrollTop;
+      const delta = top - (last.get(target) ?? top);
+      last.set(target, top);
+      if (top < 24) apply(false);
+      else if (delta > 6) apply(true);
+      else if (delta < -6) apply(false);
+    };
+    document.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    return () => { document.removeEventListener("scroll", scrolled, { capture: true }); apply(false); };
+  }, [nativeTabs, view]);
+  useEffect(() => {
+    if (!native) return;
+    const tabs = NATIVE_TABS.map(tab => ({ ...tab, badge: tab.id === "sessions" && sessions.length ? String(sessions.length) : null }));
+    invoke("plugin:native-tabs|set_tabs", { tabs, selected: view, hidden: fullWindow || !compact })
+      .then(() => setNativeTabs(true), () => setNativeTabs(false));
+  }, [native, view, sessions.length, fullWindow, compact]);
   // Only page content scrolls. WebKit may still scroll the window or this overflow-hidden
   // shell (focus, keyboard show/hide), which shifts the navigation: undo that drift.
   useEffect(() => {
@@ -39,7 +95,7 @@ export function DirectApp({ native }: { native: boolean }) {
     if (currentView.current !== "machines") return;
     setSshDraft(previous => ({ target, revision: (previous?.revision ?? 0) + 1 }));
     setView("sessions");
-  }}><div ref={shell} className={`direct-app direct-workspace${fullWindow ? " app focus-mode" : ""}`}>
+  }}><div ref={shell} className={`direct-app direct-workspace${fullWindow ? " app focus-mode" : ""}${nativeTabs ? " native-tabs" : ""}`}>
     {!fullWindow && <nav className="direct-navigation" aria-label="Application">
       <div className="navigation-brand"><BrandMark size={48} /><div>VMAnyware<span>Your personal cloud</span></div></div>
       <p className="navigation-label">Workspace</p>

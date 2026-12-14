@@ -18,6 +18,7 @@ fn runtime_platform() -> &'static str {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_native_tabs::init())
         .setup(|app| {
             app.manage(local_definitions::LocalDefinitions::new(
                 app.path().app_local_data_dir()?.join("definitions-v1"),

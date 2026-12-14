@@ -20,6 +20,7 @@ serde_json = "1"
 serde_norway = "0.9"
 sha2 = "0.10"
 tauri = { version = "2", features = [] }
+tauri-plugin-native-tabs = { path = "plugins/native-tabs" }
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 zeroize = "1"
