@@ -1,5 +1,240 @@
 # VMAnyware — current state
 
+## 2026-12-12 — iPhone reinstall after reset
+
+Built the current commit (744e5b8) as a signed debug IPA with
+`tauri ios build --debug --target aarch64` (no Xcode GUI), installed it on the
+paired physical iPhone 15 with `xcrun devicectl device install app` and launched
+dev.vmanyware.client with `devicectl device process launch`. Launch reported OK;
+on-device behaviour not yet observed. No infrastructure change.
+
+User then reported on device: bottom tab bar truncated and content stopping below
+the Dynamic Island. Cause: viewport meta lacked viewport-fit=cover, so WKWebView
+kept the page inside the safe area and every env(safe-area-inset-*) in the CSS
+resolved to 0. Fix: viewport-fit=cover in apps/client/index.html; fullscreen SSH
+(.app.focus-mode .sessions) now pads all four safe-area insets. Vite build PASS;
+IPA rebuilt, reinstalled and relaunched on the iPhone. Visual result awaits the
+user's on-device confirmation.
+
+User asked for the modern floating tab bar (Instagram/WhatsApp style). At <=760px
+the direct-app navigation is now a fixed, detached pill (rounded, translucent blur,
+14px side gaps, sits just above the home indicator); content, connect screen and
+sticky mobile terminal controls reserve --dock-clearance. Vite build PASS; IPA
+rebuilt/reinstalled/relaunched; on-device look awaits user confirmation.
+Proxmox endpoint for the app: https://192.168.1.36:8006 (cert SANs cover
+192.168.1.36/debian-btw.lan, not the Tailscale IP 100.103.219.24, so Tailscale use
+would fail TLS name checks). Leaf is issued by the private PVE Cluster Manager CA:
+the app needs /etc/pve/pve-root-ca.pem. Agent SSH to the proxmox alias was denied
+(publickey); nothing on the host was read or changed.
+
+User reports the fresh read-only setup done in the Proxmox UI: user vmanyware@pve,
+single token vmanyware@pve!iphone (privilege separation), PVEAuditor on / for both
+user and token. Not yet observed from the app.
+User asked to recreate template 9000. Agent SSH is denied, so added the reviewed
+user-run scripts/proxmox-template.sh (bash -n PASS; shellcheck unavailable; not run).
+It pins official Debian 13 genericcloud build 20261209-2687 (SHA-512 from the
+official SHA512SUMS read 2026-12-12), installs qemu-guest-agent offline via
+virt-customize, creates VM 9000 (local-lvm, vmbr0, 8G scsi0, NoCloud DHCP, agent=1),
+never boots it, refuses existing VMID/image, and converts only after a typed "yes".
+
+User ran it: final line "Done: template 9000 (vmanyware-debian13-20261209), image
+20261209-2687" (set -e script, so every earlier step and the typed conversion
+succeeded). Only that line was returned; the template config itself was not
+reviewed by the agent.
+
+Default-user inspection on the new prepared-agent.qcow2 (user-run, read-only):
+cloud.cfg default_user debian, lock_passwd True, disable_root true; cloud.cfg.d =
+01_debian_cloud.cfg (only lock_passwd True matched; no ssh_authorized_keys/
+ssh_pwauth/chpasswd), 05_logging.cfg, README; 0 debian lines in /etc/passwd; /home
+and /root/.ssh empty.
+Pool-scoped grants need app support for a pool on clone (not implemented).
+Proposed interim per-VMID grants (roles VMAnywareSource VM.Clone /vms/9000,
+VMAnywareCreate /vms/9001, VMAnywareStorage Datastore.AllocateSpace /storage/local-lvm,
+VMAnywareBridge SDN.Use on vmbr0; user + token iphone, nonpropagating; PVEAuditor on
+/ already covers audit). First user attempt applied nothing: not root (ipcc_send_rec)
+and "!iphone" history expansion. Corrected block (sudo -i, single quotes) handed over.
+
+Corrected block applied as root (user output): token effective permissions on
+/vms/9001 = VM.Allocate, VM.Config.{CPU,Cloudinit,Disk,Memory,Network,Options},
+VM.GuestAgent.Unrestricted, VM.PowerMgmt — no VM.Audit: Proxmox path-specific ACLs
+replace (not add to) the PVEAuditor inherited from /. Proposed fix: append VM.Audit
+to VMAnywareSource/Create, Datastore.Audit to Storage, SDN.Audit to Bridge.
+
+Audit append applied (user output). Effective token vmanyware@pve!iphone
+permissions: /vms/9000 VM.Audit VM.Clone; /vms/9001 VM.Allocate VM.Audit
+VM.Config.{CPU,Cloudinit,Disk,Memory,Network,Options} VM.GuestAgent.Unrestricted
+VM.PowerMgmt; /storage/local-lvm Datastore.AllocateSpace Datastore.Audit;
+/sdn/zones/localnetwork/vmbr0 SDN.Audit SDN.Use. No VM.Snapshot yet.
+
+User connected remotely from the iPhone app (inventory visible, incl. a VM "HDev"
+not created by VMAnyware; identity unconfirmed). Definition vmanyware-lab
+(2 CPU, 2048 MiB, 12 GiB, git, no post-snapshot). App creation (user report):
+plan faed7234f21dbc5de8c74a1673ccfcf7e2601d48af53fbf0e39412baef65ca7e, template
+9000 -> VM 9001 on debian-btw, local-lvm, vmbr0, no VLAN; instance
+b23caefa60e7419fb0c47d348115bda4 reached "cloud init configured" (clone/config/
+start done); guided step "Check Cloud-Init completion" paused (could not be
+verified, no automatic retry). Cause unknown; hypothesis: single status read while
+Cloud-Init/package install still running or agent not yet up.
+
+Follow-up: the pause was "Cloud-Init check review expired without dispatch" (the
+known two-minute expiry), not a guest failure. User was offered "Review remaining
+provisioning" (wait up to 5 min / 30 status reads, install git, observe IPv4).
+From the iPhone (Proxmox web node shell, root): qm guest exec 9001 ssh-keygen -lf
+ed25519 returned exitcode 0, ED25519, fingerprint prefix SHA256:6VZWI6TSoWrLuTDmm2ZuF
+(rest truncated on screen) — guest agent works. User then reports the allocated
+machine visible in the app; final provisioning status/IPv4 not yet reported.
+Idea raised: app reads guest SSH host-key fingerprint via guest agent (token has
+VM.GuestAgent.Unrestricted) to remove the console/shell verification step.
+
+User screenshots 16:40 (physical iPhone, 4G/Tailscale): Machines shows
+vmanyware-lab #9001 running, 2 vCPU, 2048 MiB; template 9000 listed. SSH keys shows
+trusted host 10.10.10.199:22 ssh-ed25519
+SHA256:6VZWI6TSoWrLuTDmm2ZuFogA2V6xXLPxXZXV1tY7ETM (local name "iphone"). Its first
+21 characters match the guest-agent read (6VZWI6TSoWrLuTDmm2ZuF); the remaining
+characters of the agent read were truncated on screen, so full equality is not
+recorded. Same screenshots show the safe-area fix and floating pill dock working
+on device (title below status bar, detached rounded dock above home indicator).
+Final guided-provisioning "completed" state and an interactive SSH shell were not
+shown explicitly.
+
+Interactive SSH from the iPhone app (16:44, 4G via Tailscale): debian@10.10.10.199
+connected with the app key (host key "verified" against the trusted entry); guest
+vmanyware-lab, kernel 6.12.121+deb13-cloud-amd64; whoami -> debian; cloud-init
+status -> done; git --version -> command not found. The declared package stage
+has therefore not run: the remaining-provisioning approval was likely never
+executed or expired. Guided provisioning is not complete.
+
+Correction (16:47 screenshot): app shows "Provisioning completed with retained stage
+evidence and a fresh owned running/MAC-bound network observation"; observed IPv4
+10.10.10.199 eth0, MAC BC:24:11:7B:10:DB, observed 14:45:36 (before the 16:44 SSH
+test). So provisioning reports completion while git is absent. Open question:
+the used definition (vmanyware-lab) may declare no packages (the suggested
+template was named first-vm with git), or the package stage has a bug.
+
+Resolved (16:47 terminal screenshot): git --version -> git version 2.47.3 in the
+same SSH session. The 16:44 check ran before the remaining-provisioning package
+stage finished; no package-stage bug. First end-to-end real acceptance from the
+physical iPhone over 4G/Tailscale: template 9000 -> VM 9001 clone/configure/start,
+clean Cloud-Init, guest agent, MAC-bound IPv4 observation, declared package
+install, agent-corroborated host key, app-key SSH shell. Not yet exercised:
+lifecycle, snapshot (no VM.Snapshot grant), deletion/recreation.
+App gaps observed today: two-minute review expiry hit twice; app timestamps
+(14:45:36) appear two hours off the phone clock (16:45) with no timezone shown;
+page content scrolls visibly under the status bar (no backdrop).
+
+Provisioning display slice (user: text appearing/disappearing during the steps).
+Cause: every 2.5 s background advance toggled "Recording provisioning progress…"
+(busy) and cleared/re-set errors; only the current step was shown. CreationWorkflow
+now shows a fixed nine-stage list (done/running/pending/skipped/paused/blocked;
+packages/snapshot marked skipped when not declared; last known stage kept when the
+workflow reports a generic blocked step), a status block with reserved message
+height, and silent background polling (no busy line, error kept until next
+success). Styles in direct.css. Verification PASS: tsc, Vite build, WebKit
+creation-workflow and creation-workflow-lost at 390/1440px with a new assertion
+(nine stages, at most one running, no busy line while polling). Not yet installed
+on the iPhone (device away from the Mac).
+
+Follow-up UI requests (same session, uncommitted, not yet on device):
+- SSH terminal Copy/Paste (SshTerminal.tsx): Copy = selection or visible screen via
+  Clipboard API; Paste = clipboard readText, falling back to an in-app paste field;
+  CRLF->CR and bracketed paste when the remote enabled it; OSC 52 still ignored.
+- Activity (DirectActions.tsx) split into Needs attention / In progress / History;
+  History rows are compact expandable details, 5 at a time ("Show 5 more");
+  dispatched failed creations stay in Needs attention for recovery.
+- Zoom disabled (viewport maximum-scale=1, user-scalable=no; touch-action
+  manipulation; text-size-adjust 100%).
+- Phone dock restyled as "liquid glass" (translucent gradient, blur+saturate,
+  specular rim/sheen, glass active pill, press scale).
+Checks: tsc + Vite build PASS; all 47 proxmox-direct WebKit scenarios PASS at
+390/1440 run one by one (snapshot-create and creation-clone needed one retry while a
+release iOS build ran concurrently; then 3/3 clean reruns each; the full sequential
+run had stopped once on a 180 s timeout in creation-seed-regeneration, which passes
+alone); terminal-layout WebKit PASS 390/1440;
+experiments/terminal-webkit fails "Timed out waiting for fixture UI" also on the
+committed SshTerminal.tsx (pre-existing, not investigated).
+
+TestFlight path (user wants remote installs): profile in the debug IPA is
+Xcode-managed with a one-year expiry (paid program, team S7U7G682KP). User created
+the App Store Connect app record (bundle dev.vmanyware.client, suggested SKU
+vmanyware-ios). Release archive built (tauri ios build --export-method
+app-store-connect; 0.1.0 (0.1.0); 1024 icon has no alpha) but export failed: first
+"No profiles ... App Store" without provisioning updates, then with
+-allowProvisioningUpdates + destination upload: "Failed to Use Accounts: App Store
+Connect access for S7U7G682KP is required". Xcode's Apple Account session must be
+renewed by the user (Xcode > Settings > Accounts). ITSAppUsesNonExemptEncryption
+intentionally not set: the user answers export compliance in App Store Connect.
+
+2026-12-14: user re-added the Apple account in Xcode (Admin role). Rerun of
+xcodebuild -exportArchive (app-store-connect, destination upload, automatic
+signing, -allowProvisioningUpdates) succeeded: "Upload succeeded", package
+processing. Build 0.1.0 (0.1.0) from the 2026-12-12 17:44 archive, which includes
+the uncommitted safe-area, glass dock, zoom lock, provisioning stages, Activity
+sections and terminal copy/paste. TestFlight availability/install not yet observed.
+A later upload needs a higher CFBundleVersion (tauri.conf.json version or bundle
+version).
+
+2026-12-14: iOS icon enlarged. New `icons/source-ios.svg` is full-bleed (iOS applies
+its own mask; the old source's inner rounded rect showed as a double frame) with the
+mark at 840/1024 instead of 720. Rendered with `tauri icon` into scratch, alpha
+flattened, copied into `icons/ios/` and the gitignored
+`gen/apple/Assets.xcassets/AppIcon.appiconset/`. Desktop icons are unchanged. A debug
+build succeeded. Install failed with CoreDevice error 4016 because the phone was away,
+so the icon has not been observed on device. The uploaded TestFlight build 0.1.0
+still has the old icon. `tauri.conf.json` now sets `bundle.iOS.bundleVersion` "2"
+(version stays 0.1.0). Build 0.1.0 (2) with the new icon was uploaded on 2026-12-14 at
+17:17 ("Upload succeeded") after the user re-signed in to Xcode Accounts. It has not
+yet been seen in TestFlight. Bump bundleVersion for every upload.
+On device, the user found the 840px mark too large. It is now 780/1024
+(`source-ios.svg` x/y 122) and was installed over USB; build 2 on TestFlight still has
+the 840 version. Opening Xcode upgraded the gitignored pbxproj and set
+`ENABLE_USER_SCRIPT_SANDBOXING = YES`, which breaks the Tauri xcode-script (EPERM on
+`.tauri/cli-options-server.json`). It was reset to NO locally. Testing route: USB/devicectl
+by default, TestFlight only when the user is away.
+Native iOS tab bar (ADR 0144): local plugin `plugins/native-tabs` (Swift `UITabBar`
+over the web view, `set_tabs` + `select` event). Verified on the iPhone 15 by a
+devicectl screenshot: the iOS 26 Liquid Glass capsule shows Machines/Definitions/SSH/Keys
+and the web dock is hidden. Tab taps, the SSH badge and hiding in the full-window
+terminal are not yet confirmed by the user. WebKit 390px inventory, terminal-layout and
+keys pass (the web dock remains as fallback). `cargo check -p vmanyware-client` and `tsc` pass.
+The tab bar now uses a real `UITabBarController`, which gives the system sizing and
+insets: 4 tabs span the width, BitWise's 3 tabs leave wider margins. Minimize-on-scroll
+was tried twice. A proxy UIScrollView fed from JS did not work. Tracking WebKit's real
+child scroll views was not confirmed by the user, so the feature was removed at the
+user's request. App icon appearances: `scripts/ios-app-icon.sh` renders
+`source-ios-light.svg` (default; the dark icon inverted), `source-ios.svg` (dark) and `source-ios-tinted.svg` into
+`icons/ios-appearances/AppIcon.appiconset` and installs it into the gitignored
+`gen/apple`. Rerun the script after `tauri ios init`. `assetutil` confirms the dark
+and tintable renditions in the built app. Installed over USB. The home-screen result
+is not yet confirmed by the user.
+Shrink on scroll, like Instagram: the plugin's `set_compact` scales the tab bar to 0.8,
+anchored to its bottom edge, with a spring animation. DirectApp sends it from the
+direction of the captured scroll: below 24 px from the top it is always full size, and
+switching views resets it. Built and installed over USB; the user has not yet confirmed
+it on the phone.
+
+User-reported gaps fixed on 2026-12-14:
+- Review window (ADR 0145): creation and provisioning reviews now last 600 s;
+  lifecycle, restore and deletion keep 120 s. `cargo test -p vmanyware-client
+  proxmox_direct` passes (171 tests).
+- Timestamps: the cause could not be reproduced with the server off. Native `now()`
+  is Unix time, and the UI already used the device's local zone. The likely cause is
+  a past time shown with no date or zone. `src/time.ts` `when()` now shows date, time,
+  zone and "N ago"; `clock()` shows time and zone. Every epoch display uses them.
+  A first build crashed the page because `timeStyle` cannot be combined with
+  `timeZoneName`; it now lists the fields, and `tests/time.test.mjs` covers this.
+- Status bar: a blurred `.direct-app::before` band (mobile) covers the safe area.
+  Verified by a devicectl screenshot, which also showed the compact tab bar after a
+  user scroll.
+- All 47 WebKit scenarios pass at 390px on the first try; `npm test`, including
+  `time.test.mjs`, passes.
+
+Next task: when the Proxmox server is back on, the user runs the manual lifecycle,
+snapshot (grant VM.Snapshot first, with approval), deletion and recreation checks
+from the iPhone; then a TestFlight build 3.
+
+Next task: unchanged — documented fresh Proxmox setup (one user, one token,
+pool-scoped grants; ADR first).
+
 ## 2026-12-09 — Proxmox dev reset
 
 First real creation attempt (VM 9001) was refused: the app used token
