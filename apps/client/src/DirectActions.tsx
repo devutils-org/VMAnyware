@@ -14,6 +14,15 @@ import { invoke } from "@tauri-apps/api/core";
 export type DirectActionRequest = { target: { node: string; vmid: number; type: "qemu" | "lxc" }; action: "start" | "shutdown" | "snapshot" | "restore"; snapshotName?: string; snapshot?: { name: string; description: string } };
 type Operation = WorkflowEvidence & ProvisioningEvidence & { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage } & Omit<DirectActionRequest, "snapshot" | "action"> & { action: DirectActionRequest["action"] | "create"; creationConfirmed?: boolean; id: string; endpoint: string; name: string; phase: "review" | "submitting" | "running" | "cloned" | "resources_configured" | "disk_configured" | "cloud_init_configured" | "provisioned" | "succeeded" | "failed" | "uncertain" | "cancelled" | "acknowledged"; createdAt: number; expiresAt: number; upid: string | null; note: string; snapshot?: { request: { name: string; description: string }; power: string }; restore?: { snapshot: { name: string; description: string; createdAt: number } }; creation?: { canonicalYaml?: string; instanceId: string; planHash: string; inputs?: { recreationSource?: RecreationSource | null; request: { templateVmid: number } } } };
 const terminal = (operation: Operation) => ["provisioned", "succeeded", "failed", "cancelled", "acknowledged"].includes(operation.phase);
+const inProgress = (operation: Operation) => ["submitting", "running"].includes(operation.phase) || operation.workflow?.phase === "active";
+// A dispatched creation that failed keeps its recovery controls in view.
+const needsRecovery = (operation: Operation) => operation.action === "create" && !!operation.creationConfirmed && operation.phase === "failed";
+const HISTORY_PAGE = 5;
+const sections = [
+  { key: "attention", title: "Needs attention" },
+  { key: "running", title: "In progress" },
+  { key: "done", title: "History" },
+] as const;
 const actionLabel = (action: Operation["action"]) => action === "create" ? "Create environment" : action === "start" ? "Start" : action === "snapshot" ? "Create snapshot of" : action === "restore" ? "Restore" : "Shut down";
 
 export function DirectActions({ connectionId, request, onClose, onSettled }: { connectionId: number; request: DirectActionRequest | null; onClose: () => void; onSettled: () => void }) {
@@ -21,6 +30,7 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
   const [working, setWorking] = useState(false), [error, setError] = useState("");
   const [lossAccepted, setLossAccepted] = useState(false);
   const [clearConfirmed, setClearConfirmed] = useState(false);
+  const [historyLimit, setHistoryLimit] = useState(HISTORY_PAGE);
   const [reading, setReading] = useState<Set<string>>(new Set());
   const pendingReads = useRef(new Set<string>());
   const dialog = useRef<HTMLDialogElement>(null), epoch = useRef(0), busy = useRef(false);
@@ -147,14 +157,15 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
     finally { busy.current = false; setWorking(false); }
   }
 
-  return <section className="panel direct-actions" aria-label="Activity">
-    <header className="panel-header"><h2>Activity</h2><button type="button" className="icon" aria-label="Refresh history" title="Refresh activity" onClick={() => void loadHistory()} disabled={working}><Icon name="refresh" /><span className="sr-only">Refresh history</span></button></header>
-    <div className="panel-body"><p className="section-description">Track actions requested from this device: creation, power changes and snapshots. Unfinished actions stay here so you can check their outcome.</p>
-      {working && !review && <p role="status">Preparing or updating the action…</p>}
-      {error && <p role="alert" className="error">{error}</p>}
-      {!operations.length && <p>No recorded actions for this Proxmox server on this device.</p>}
-      {operations.map(operation => <article className="direct-operation" key={operation.id}>
-        <h3>{actionLabel(operation.action)} {operation.name || `machine ${operation.target.vmid}`}</h3>
+  // Split the history so unfinished work stays on top and finished records stay compact.
+  const groups: Record<"attention" | "running" | "done", Operation[]> = { attention: [], running: [], done: [] };
+  for (const operation of operations) groups[needsRecovery(operation) ? "attention" : terminal(operation) ? "done" : inProgress(operation) ? "running" : "attention"].push(operation);
+  const summaryLine = (operation: Operation) => <>
+    <span className="activity-summary-title">{actionLabel(operation.action)} {operation.name || `machine ${operation.target.vmid}`}</span>
+    <span className={`chip state ${operation.phase}`}>{operation.phase.replace(/_/g, " ")}</span>
+    <span className="activity-summary-meta mono">{operation.target.vmid} · {new Date(operation.createdAt * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
+  </>;
+  const details = (operation: Operation) => <>
         <p className="mono">{operation.target.node} · {operation.target.vmid} · {new Date(operation.createdAt * 1000).toLocaleString()}</p>
         {operation.creation && <p className="mono">Instance {operation.creation.instanceId} · plan {operation.creation.planHash}</p>}
         {operation.creation?.inputs?.recreationSource && <RecreationLineage source={operation.creation.inputs.recreationSource} />}
@@ -177,7 +188,24 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
         {operation.action === "create" && ["disk_configured","cloud_init_configured"].includes(operation.phase) && <CreationCloudInit operation={operation} connectionId={connectionId} onUpdate={update} />}
         </details>}
         {operation.upid && <details><summary>{operation.action === "create" ? "Clone task details" : "Task details"}</summary><p className="mono">{operation.upid}</p><p className="hint">Historical task result; refresh the machine list to see its current state.</p></details>}
-      </article>)}
+  </>;
+  return <section className="panel direct-actions" aria-label="Activity">
+    <header className="panel-header"><h2>Activity</h2><button type="button" className="icon" aria-label="Refresh history" title="Refresh activity" onClick={() => void loadHistory()} disabled={working}><Icon name="refresh" /><span className="sr-only">Refresh history</span></button></header>
+    <div className="panel-body"><p className="section-description">Track actions requested from this device: creation, power changes and snapshots. Unfinished actions stay here so you can check their outcome.</p>
+      {working && !review && <p role="status">Preparing or updating the action…</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+      {!operations.length && <p>No recorded actions for this Proxmox server on this device.</p>}
+      {sections.map(section => {
+        const items = groups[section.key], shown = section.key === "done" ? items.slice(0, historyLimit) : items;
+        if (!items.length) return null;
+        return <section key={section.key} className={`activity-section ${section.key}`} aria-label={section.title}>
+          <h3 className="activity-section-title">{section.title}<span className="chip">{items.length}</span></h3>
+          {section.key === "done"
+            ? shown.map(operation => <details className="direct-operation compact" key={operation.id}><summary>{summaryLine(operation)}</summary>{details(operation)}</details>)
+            : shown.map(operation => <article className="direct-operation" key={operation.id}><h3>{actionLabel(operation.action)} {operation.name || `machine ${operation.target.vmid}`}</h3>{details(operation)}</article>)}
+          {section.key === "done" && items.length > shown.length && <button type="button" className="activity-more" onClick={() => setHistoryLimit(limit => limit + HISTORY_PAGE)}>Show {Math.min(HISTORY_PAGE, items.length - shown.length)} more</button>}
+        </section>;
+      })}
       {operations.some(terminal) && <details><summary>History settings</summary><form onSubmit={clearHistory}>
         <label className="check"><input type="checkbox" checked={clearConfirmed} onChange={event => setClearConfirmed(event.target.checked)} disabled={working} />Clear provisioned, completed, failed, cancelled and acknowledged records for this server from this device, while saved environments and their original definitions remain retained. Unfinished actions and all dispatched incomplete creations, including failed or acknowledged ones, will be kept for recovery.</label>
         <button type="submit" disabled={!clearConfirmed || working}>Clear completed history</button>

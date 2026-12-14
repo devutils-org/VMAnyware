@@ -4,6 +4,15 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { TerminalSession } from "./terminalSession";
 import { MobileTerminalInput } from "./MobileTerminalInput";
+import { Icon } from "./icons";
+
+// Visible screen text, used when nothing is selected (touch selection is unreliable on phones).
+function screenText(term: Terminal) {
+  const buffer = term.buffer.active, lines: string[] = [];
+  for (let row = 0; row < term.rows; row++) lines.push(buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? "");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines.join("\n");
+}
 import "@xterm/xterm/css/xterm.css";
 
 export function SshTerminal({ id, account }: { id: string; account: string }) {
@@ -14,6 +23,9 @@ export function SshTerminal({ id, account }: { id: string; account: string }) {
   const [status, setStatus] = useState("Connected");
   const [error, setError] = useState("");
   const [closed, setClosed] = useState(false);
+  const [copied, setCopied] = useState<"selection" | "screen" | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false), [pasteText, setPasteText] = useState("");
+  const [clipboardError, setClipboardError] = useState("");
   useEffect(() => {
     if (!container.current) return;
     let active = true;
@@ -71,6 +83,33 @@ export function SshTerminal({ id, account }: { id: string; account: string }) {
       // Disposing this renderer must not close a surviving StrictMode session.
     };
   }, [id]);
+  async function copy() {
+    const term = emulator.current;
+    if (!term) return;
+    const selection = term.hasSelection() ? term.getSelection() : "";
+    const text = selection || screenText(term);
+    setClipboardError("");
+    try { await navigator.clipboard.writeText(text); setCopied(selection ? "selection" : "screen"); window.setTimeout(() => setCopied(null), 1500); }
+    catch { setClipboardError("Copy is unavailable here."); }
+  }
+  // Pasted text is sent as typed input, wrapped in bracketed paste when the remote shell enabled it,
+  // so a multi-line paste is not executed line by line by such shells.
+  function sendPaste(text: string) {
+    const term = emulator.current;
+    if (!text || !term || closed) return;
+    const body = text.replace(/\r?\n/g, "\r");
+    const data = term.modes.bracketedPasteMode ? `\x1b[200~${body}\x1b[201~` : body;
+    transport.current?.write(new TextEncoder().encode(data));
+    if (!androidInput) term.focus();
+  }
+  async function paste() {
+    setClipboardError("");
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) { sendPaste(text); return; }
+    } catch { /* Clipboard reads may be refused by the web view: fall back to a paste field. */ }
+    setPasteOpen(true);
+  }
   function disconnect() {
     transport.current?.stop();
     if (emulator.current) emulator.current.options.disableStdin = true;
@@ -84,6 +123,16 @@ export function SshTerminal({ id, account }: { id: string; account: string }) {
       {/* Fit against the usable content box, excluding the frame's border/padding. */}
       <div ref={container} className="ssh-terminal-viewport" />
     </div>
+    <div className="terminal-clipboard">
+      <button type="button" onClick={() => void copy()} aria-live="polite"><Icon name={copied ? "check" : "copy"} />{copied === "selection" ? "Copied selection" : copied === "screen" ? "Copied screen" : "Copy"}</button>
+      <button type="button" disabled={closed} onClick={() => void paste()}><Icon name="paste" />Paste</button>
+    </div>
+    {pasteOpen && <form className="terminal-paste" onSubmit={event => { event.preventDefault(); sendPaste(pasteText); setPasteText(""); setPasteOpen(false); }}>
+      <label htmlFor={`paste-${id}`}>Paste text here, then send it to the terminal</label>
+      <textarea id={`paste-${id}`} value={pasteText} onChange={event => setPasteText(event.target.value)} rows={3} autoFocus autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <div className="connection-fields"><button type="submit" className="primary" disabled={!pasteText || closed}>Send to terminal</button><button type="button" onClick={() => { setPasteText(""); setPasteOpen(false); }}>Cancel</button></div>
+    </form>}
+    {clipboardError && <p role="alert" className="error">{clipboardError}</p>}
     {androidInput ? <MobileTerminalInput disabled={closed} send={bytes => transport.current?.write(bytes)} disconnect={disconnect} /> : <div className="connection-fields">
       <button type="button" disabled={closed} onClick={() => transport.current?.write(new Uint8Array([3]))}>Send Ctrl-C</button>
       <button type="button" disabled={closed} onClick={disconnect}>Disconnect</button>

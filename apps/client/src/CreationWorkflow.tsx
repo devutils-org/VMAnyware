@@ -27,6 +27,31 @@ const steps: Record<string, string> = {
   prepare_snapshot: "Check snapshot requirement", create_snapshot: "Create provisioning snapshot", read_snapshot: "Verify provisioning snapshot",
   finish: "Observe final provisioning state", blocked: "Inspect retained stage", complete: "Provisioning completed",
 };
+// Stable, ordered view of the retained steps so progress never jumps around.
+const stages: { label: string; steps: string[]; optional?: "packages" | "snapshot" }[] = [
+  { label: "Clone template", steps: ["clone", "read_clone"] },
+  { label: "CPU and memory", steps: ["prepare_resources", "apply_resources"] },
+  { label: "Primary disk", steps: ["prepare_disk", "resize_disk", "read_disk"] },
+  { label: "Network and Cloud-Init", steps: ["prepare_cloud_init", "apply_cloud_init", "inspect_seed", "prepare_regeneration", "regenerate_seed", "read_regeneration"] },
+  { label: "First boot", steps: ["prepare_start", "start", "read_start"] },
+  { label: "Guest network, agent and Cloud-Init", steps: ["prepare_cloud_check", "check_cloud_init", "read_cloud_check"] },
+  { label: "Declared packages", steps: ["prepare_packages", "install_packages", "read_packages", "verify_packages"], optional: "packages" },
+  { label: "Provisioning snapshot", steps: ["prepare_snapshot", "create_snapshot", "read_snapshot"], optional: "snapshot" },
+  { label: "Final observation", steps: ["finish"] },
+];
+const stageIndex = (step: string) => stages.findIndex(stage => stage.steps.includes(step));
+type StageStatus = "succeeded" | "running" | "queued" | "skipped" | "uncertain" | "failed";
+const stageText: Record<StageStatus, string> = { succeeded: "done", running: "running", queued: "pending", skipped: "skipped", uncertain: "paused", failed: "blocked" };
+function stageStatuses(flow: Workflow, known: number): StageStatus[] {
+  const complete = flow.phase === "complete" || flow.step === "complete";
+  return stages.map((stage, index) => {
+    const skipped = (stage.optional === "packages" && !flow.effects.packages.length) || (stage.optional === "snapshot" && !flow.effects.snapshotName);
+    if (complete) return skipped ? "skipped" : "succeeded";
+    if (known < 0 || index > known) return skipped ? "skipped" : "queued";
+    if (index < known) return skipped ? "skipped" : "succeeded";
+    return flow.phase === "active" ? "running" : flow.phase === "paused" ? "uncertain" : flow.phase === "blocked" ? "failed" : "queued";
+  });
+}
 export function manualWorkflowAvailable(operation: WorkflowEvidence) {
   return !operation.workflow || ["paused", "blocked"].includes(operation.workflow.phase);
 }
@@ -37,6 +62,13 @@ export function CreationWorkflow<T extends WorkflowOperation>({ operation, conne
   const active = useRef(true), pending = useRef(false), latest = useRef({ operation, connectionId, onUpdate });
   latest.current = { operation, connectionId, onUpdate };
   const flow = operation.workflow;
+  // A blocked workflow reports a generic step; keep showing the last known stage.
+  const lastStage = useRef<{ id?: string; index: number }>({ index: -1 });
+  if (flow) {
+    const index = stageIndex(flow.step);
+    if (lastStage.current.id !== flow.id) lastStage.current = { id: flow.id, index };
+    else if (index >= 0) lastStage.current.index = index;
+  }
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => { setConsent(false); setDefaultUser(false); setError(""); pauseRequested.current = false; }, [flow?.id]);
   async function pause() {
@@ -49,22 +81,24 @@ export function CreationWorkflow<T extends WorkflowOperation>({ operation, conne
     } catch (reason) { if (active.current) setError(String(reason)); }
     finally { if (active.current) setPausing(false); }
   }
-  async function run(command: string) {
+  // Background polling stays silent: no busy line, no error flicker between polls.
+  async function run(command: string, background = false) {
     if (pending.current || (command === "approve_proxmox_workflow" && (!consent || !defaultUser))) return;
     const current = latest.current;
-    pending.current = true; setBusy(true); setError("");
+    pending.current = true;
+    if (!background) { setBusy(true); setError(""); }
     try {
       const result = await invoke<T>(command, { connectionId: current.connectionId, operationId: current.operation.id,
         workflowId: current.operation.workflow?.id, effectsHash: current.operation.workflow?.effectsHash,
         confirmed: consent, defaultUserConfirmed: defaultUser });
       if (active.current && latest.current.connectionId === current.connectionId && latest.current.operation.id === current.operation.id && latest.current.operation.workflow?.id === current.operation.workflow?.id
-        && !(pauseRequested.current && result.workflow?.phase === "active")) current.onUpdate(result);
+        && !(pauseRequested.current && result.workflow?.phase === "active")) { current.onUpdate(result); setError(""); }
     } catch (reason) { if (active.current) setError(String(reason)); }
-    finally { pending.current = false; if (active.current) setBusy(false); }
+    finally { pending.current = false; if (active.current && !background) setBusy(false); }
   }
   useEffect(() => {
     if (flow?.phase !== "active") return;
-    const advance = () => { if (!pauseRequested.current && document.visibilityState !== "hidden" && navigator.onLine) void run("advance_proxmox_workflow"); };
+    const advance = () => { if (!pauseRequested.current && document.visibilityState !== "hidden" && navigator.onLine) void run("advance_proxmox_workflow", true); };
     const timer = setInterval(advance, 2500);
     document.addEventListener("visibilitychange", advance); window.addEventListener("online", advance);
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", advance); window.removeEventListener("online", advance); };
@@ -73,7 +107,14 @@ export function CreationWorkflow<T extends WorkflowOperation>({ operation, conne
   return <section className="creation-workflow stack" aria-label="Guided provisioning"><h4>Guided provisioning</h4>
     {!flow && <><p>Review all effects once, then let the app follow the retained provisioning steps while it is open.</p><button className="primary" type="button" disabled={busy} onClick={() => void run("prepare_proxmox_workflow")}>Review complete provisioning</button></>}
     {flow && <>
-      <p role="status">{steps[flow.step] || flow.step.replace(/_/g, " ")} · {flow.phase}</p><p>{flow.message}</p>
+      <div className="workflow-status" role="status" aria-live="polite">
+        <p className="workflow-current"><strong>{steps[flow.step] || flow.step.replace(/_/g, " ")}</strong><span className={`chip state workflow-phase ${flow.phase}`}>{flow.phase}</span></p>
+        <p className="workflow-message">{flow.message}</p>
+      </div>
+      <ol className="steps workflow-stages" aria-label="Provisioning stages">{stageStatuses(flow, lastStage.current.index).map((status, index) =>
+        <li key={stages[index].label} className={`step ${status}`} aria-current={status === "running" ? "step" : undefined}>
+          <span className="step-icon" aria-hidden="true" /><span className="step-label">{stages[index].label}</span><span className={`chip state ${status}`}>{stageText[status]}</span>
+        </li>)}</ol>
       {flow.phase === "review" && effects && <>
         <p>Already verified stages are preserved. This approval covers the remaining effects of this plan.</p>
         <p>{effects.endpoint} · {effects.target.node} / {effects.target.vmid} · {effects.definitionName}</p>

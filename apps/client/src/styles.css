@@ -460,7 +460,7 @@ button + label { margin-top: 14px; }
 .app.focus-mode { grid-template-columns: minmax(0, 1fr); }
 .app.focus-mode :is(.sidebar, .topbar, .tabbar) { display: none; }
 .app.focus-mode .content { padding: 0; max-width: none; }
-.app.focus-mode .sessions { border: 0; border-radius: 0; height: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
+.app.focus-mode .sessions { border: 0; border-radius: 0; height: 100dvh; grid-template-rows: auto minmax(0, 1fr); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .app.focus-mode .session-panel { display: flex; flex-direction: column; min-height: 0; padding: 8px 12px 12px; }
 .app.focus-mode .session-panel > * { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .app.focus-mode .session-panel .ssh-terminal { flex: 1; height: auto; min-height: 0; }
