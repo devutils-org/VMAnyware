@@ -27,6 +27,7 @@ const paths: Record<string, string> = {
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   paste: "M9 3h6v3H9zM7 4.5H5V21h14V4.5h-2M8 11h8M8 15h5",
   check: "M5 12l5 5 9-10",
+  library: "M4 4h4v16H4zM10 4h4v16h-4zM15.5 5.2l3.7-1 3.3 14.6-3.7 1z",
   link: "M10 14l4-4M8 12l-2 2a3 3 0 0 0 4 4l2-2M16 12l2-2a3 3 0 0 0-4-4l-2 2",
 };
 export type IconName = keyof typeof paths;

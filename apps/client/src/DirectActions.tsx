@@ -9,6 +9,7 @@ import type { FirstStartStage } from "./CreationFirstStart";
 import { CreationCloudInit, type CloudInitStage } from "./CreationCloudInit";
 import { useRefreshListener } from "./pullRefresh";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { CreationCpuMemory, type ResourceStage } from "./CreationCpuMemory";
 import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
 import { invoke } from "@tauri-apps/api/core";
@@ -32,7 +33,8 @@ const actionLabel = (action: Operation["action"]) => action === "create" ? "Crea
 type Deletion = { instanceId: string; endpoint: string; name: string; target: { node: string; vmid: number }; deletionAttempt?: { id: string; phase: string; submittedAt: number; retiredAt: number | null; note: string } | null };
 export const ENVIRONMENTS_CHANGED = "vmanyware-environments-changed";
 
-export function DirectActions({ connectionId, endpoint, request, onClose, onSettled }: { connectionId: number; endpoint: string; request: DirectActionRequest | null; onClose: () => void; onSettled: () => void }) {
+/** Runs reviewed actions from any section; its history renders into the Activity page through `historyHost`. */
+export function DirectActions({ connectionId, endpoint, request, historyHost, onPending, onClose, onSettled }: { connectionId: number; endpoint: string; request: DirectActionRequest | null; historyHost: HTMLElement | null; onPending: (count: number) => void; onClose: () => void; onSettled: () => void }) {
   const [operations, setOperations] = useState<Operation[]>([]), [review, setReview] = useState<Operation | null>(null);
   const [deletions, setDeletions] = useState<Deletion[]>([]);
   const [working, setWorking] = useState(false), [error, setError] = useState("");
@@ -199,6 +201,11 @@ export function DirectActions({ connectionId, endpoint, request, onClose, onSett
   // Split the history so unfinished work stays on top and finished records stay compact.
   const groups: Record<"attention" | "running" | "done", Operation[]> = { attention: [], running: [], done: [] };
   for (const operation of operations) groups[needsRecovery(operation) ? "attention" : terminal(operation) ? "done" : inProgress(operation) ? "running" : "attention"].push(operation);
+  const pending = groups.attention.length + groups.running.length;
+  const reportPending = useRef(onPending);
+  reportPending.current = onPending;
+  useEffect(() => { reportPending.current(pending); }, [pending]);
+  useEffect(() => () => reportPending.current(0), []);
   const summaryLine = (operation: Operation) => <>
     <span className="activity-summary-title">{actionLabel(operation.action)} {operation.name || `machine ${operation.target.vmid}`}</span>
     <span className={`chip state ${operation.phase}`}>{operation.phase.replace(/_/g, " ")}</span>
@@ -228,7 +235,7 @@ export function DirectActions({ connectionId, endpoint, request, onClose, onSett
         </details>}
         {operation.upid && <details><summary>{operation.action === "create" ? "Clone task details" : "Task details"}</summary><p className="mono">{operation.upid}</p><p className="hint">Historical task result; refresh the machine list to see its current state.</p></details>}
   </>;
-  return <section className="panel direct-actions" aria-label="Activity">
+  const history = <section className="panel direct-actions" aria-label="Activity">
     <header className="panel-header"><h2>Activity</h2><button type="button" className="icon" aria-label="Refresh history" title="Refresh activity" onClick={() => void loadHistory()} disabled={working}><Icon name="refresh" /><span className="sr-only">Refresh history</span></button></header>
     <div className="panel-body"><p className="section-description">Track actions requested from this device: creation, power changes and snapshots. Unfinished actions stay here so you can check their outcome.</p>
       {working && !review && <p role="status">Preparing or updating the action…</p>}
@@ -264,7 +271,10 @@ export function DirectActions({ connectionId, endpoint, request, onClose, onSett
         <div className="direct-confirm-buttons"><button type="button" onClick={close}>Cancel</button><button type="submit" className="danger" disabled={!clearConfirmed || working}>Clear completed history</button></div>
       </form>}</DialogButton>}
     </div>
-    <dialog ref={dialog} className="direct-confirm" onCancel={event => { event.preventDefault(); if (!working) void finishReview(false); }} aria-labelledby="direct-confirm-title">
+  </section>;
+  return <>
+    {historyHost && createPortal(history, historyHost)}
+    <dialog ref={dialog} className="direct-confirm action-review" onCancel={event => { event.preventDefault(); if (!working) void finishReview(false); }} aria-labelledby="direct-confirm-title">
       {review && <><h2 id="direct-confirm-title">{actionLabel(review.action)} this machine?</h2>
         <p><strong>{review.name || `Machine ${review.target.vmid}`}</strong></p><p className="mono">{review.endpoint}<br />{review.target.node} · {review.target.vmid} · {review.target.type === "lxc" ? "Container" : "VM"}</p>
         {review.snapshot && <><p>Snapshot: <strong>{review.snapshot.request.name}</strong></p><p>{review.snapshot.request.description || "No description"}</p><p>Disk state only; no RAM. Application consistency is not guaranteed. A snapshot is not an independent backup.</p></>}
@@ -276,7 +286,7 @@ export function DirectActions({ connectionId, endpoint, request, onClose, onSett
         <div className="direct-confirm-buttons"><button type="button" autoFocus disabled={working} onClick={() => void finishReview(false)}>Cancel</button><button type="button" className={review.action === "shutdown" || review.action === "restore" ? "danger" : "primary"} disabled={working || (review.action === "restore" && !lossAccepted)} onClick={() => void finishReview(true)}>{working ? "Submitting…" : `${actionLabel(review.action)} machine ${review.target.vmid}`}</button></div>
       </>}
     </dialog>
-  </section>;
+  </>;
 }
 
 function UnknownOutcome({ operation, disabled, error, onAcknowledge }: { operation: Operation; disabled: boolean; error: string; onAcknowledge: (operation: Operation) => Promise<boolean> }) {

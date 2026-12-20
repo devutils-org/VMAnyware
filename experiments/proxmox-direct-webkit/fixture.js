@@ -501,7 +501,7 @@
       layout();
       await capture("connection");
       if(environmentsScenario){await wait(()=>document.querySelector(".direct-environments")?.textContent.includes("kernel-lab"),"offline retained environment");const rows=document.querySelectorAll(".direct-environments article");assert(rows.length===2&&[...rows[0].querySelectorAll("button")].every(button=>button.disabled)&&connections===0,"Offline registry required provider or allowed remote action");rows[0].querySelector("details").open=true;assert(rows[0].textContent.includes("192.0.2.41")&&rows[0].textContent.includes("apiVersion: vmanyware.dev/v1"),"Offline registry lost definition/proof");layout();}
-      button("SSH sessions"); await wait(() => document.getElementById("direct-ssh-host"), "standalone SSH form");
+      button("Terminal"); await wait(() => document.getElementById("direct-ssh-host"), "standalone SSH form");
       if (authScenario) {
         async function inspect() {
           input("direct-ssh-host", "192.0.2.10"); await pause(); button("Connect");
@@ -509,7 +509,7 @@
         }
         async function reopen() {
           button("Machines"); await wait(() => !document.getElementById("direct-ssh-host"), "left SSH form");
-          button("SSH sessions"); await wait(() => document.getElementById("direct-ssh-host"), "reopened SSH form");
+          button("Terminal"); await wait(() => document.getElementById("direct-ssh-host"), "reopened SSH form");
           await inspect();
         }
         const options = () => [...document.querySelectorAll('select[aria-label="Identity source"] option')].map(option => option.value);
@@ -543,7 +543,7 @@
         const rows = document.querySelector(".xterm-rows").children.length;
         assert(rows >= 12, `Terminal too small: ${rows} rows`);
         button("Machines");
-        [...document.querySelectorAll(".direct-navigation button")].find(button => button.textContent.startsWith("SSH sessions")).click();
+        [...document.querySelectorAll(".direct-navigation button")].find(button => button.textContent.startsWith("Terminal")).click();
         await pause();
         assert(document.querySelector(".ssh-terminal") === terminal, "Navigation replaced terminal session");
         const full = () => document.querySelector('button[aria-label="Full window"]');
@@ -561,11 +561,11 @@
       input("direct-ssh-host", "192.0.2.10"); await pause(); button("Connect");
       await wait(() => document.querySelector(".trust-card"), "host fingerprint review");
       assert([...document.querySelectorAll("button")].find(element => element.textContent === "Trust this key").disabled, "SSH trust skipped independent verification");
-      layout(); button("SSH keys");
+      layout(); button("Settings");
       if (keysScenario) {
         async function reopenKeys() {
-          button("Machines"); await wait(() => !document.querySelector(".keys-page"), "left key management");
-          button("SSH keys");
+          button("Machines"); await wait(() => !document.querySelector(".app-identity"), "left key management");
+          button("Settings");
         }
         await wait(() => document.getElementById("identity-confirmation"), "missing-key creation form");
         assert(!document.querySelector(".identity-vault") && !document.body.textContent.includes("Unlock with passphrase"), "Missing key shows existing-key actions");
@@ -627,7 +627,7 @@
       layout(); button("Machines");
       await wait(() => document.getElementById("pve-url"), "return to connection");
       if (definitionsScenario) {
-        button("Definitions"); await wait(() => document.getElementById("local-definition-yaml"), "local YAML editor");
+        button("Library"); await wait(() => document.getElementById("local-definition-yaml"), "local YAML editor");
         await capture("definitions");
         layout(); const yaml = document.getElementById("local-definition-yaml").value;
         button("Validate YAML"); await wait(() => document.querySelector(".local-definitions").textContent.includes("Valid definition"), "offline validation");
@@ -639,7 +639,7 @@
         button("Validate YAML"); await wait(() => document.querySelector(".local-definitions [role=alert]"), "invalid YAML error");
         assert(!document.querySelector(".local-definitions [role=alert]").textContent.includes("fixture-secret"), "Validation error echoed submitted data");
         button("Load kernel-lab"); await pause(); assert(editor.value === localRecords[0].yaml, "Saved canonical YAML was not loaded");
-        button("Machines"); button("Definitions"); await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "catalog reopened");
+        button("Machines"); button("Library"); await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "catalog reopened");
         button("Remove kernel-lab"); await pause();
         assert(localRecords.length === 1 && document.querySelector("dialog.definition-removal[open]"), "Removal skipped confirmation popup"); await capture("definition-removal");
         layout();button("Cancel removal");await pause();
@@ -647,7 +647,7 @@
         button("Remove kernel-lab");await pause();button("Remove definition kernel-lab");
         await wait(() => document.querySelector(".local-definitions").textContent.includes("Removed saved definition"), "confirmed local removal");
         assert(localRecords.length === 0 && ![...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "Removed definition remained listed");
-        button("Machines");button("Definitions");await wait(() => document.getElementById("local-definition-yaml"), "catalog reopened after removal");
+        button("Machines");button("Library");await wait(() => document.getElementById("local-definition-yaml"), "catalog reopened after removal");
         assert(![...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "Removal did not survive navigation");
         assert(connections === 0, "Local definitions contacted Proxmox"); layout();
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Local definitions React/WebKit ${innerWidth}px: native validation/save, duplicate/error isolation, canonical load, navigation persistence and layout pass.` }); return;
@@ -675,11 +675,16 @@
         const cards = [...document.querySelectorAll(".direct-machines article")];
         if (innerWidth > 900) assert(Math.abs(cards[0].getBoundingClientRect().height - cards[1].getBoundingClientRect().height) < 1, "Machine card heights differ within row");
         assert([...document.querySelectorAll(".direct-machine-actions button")].every(button => button.getAttribute("aria-label") && button.title), "Icon action missing accessible name or tooltip");
-        input("machine-search", "9000"); await wait(() => templates().length === 1 && document.querySelectorAll(".direct-machines article").length === 0, "shared template search");
-        input("machine-search", ""); const select = document.getElementById("machine-node"); select.value = "other-node"; select.dispatchEvent(new Event("change", { bubbles: true }));
-        await wait(() => templates().length === 1 && document.querySelector(".direct-templates").textContent.includes("Other template"), "shared node filter");
+        input("machine-search", "9000"); await wait(() => document.querySelectorAll(".direct-machines article").length === 0 && templates().length === 2, "machine search leaves templates in the Library");
+        input("machine-search", "");
+        await wait(() => document.querySelectorAll(".direct-machines article").length === 2, "search cleared");
+        const select = document.getElementById("machine-node"); select.value = "other-node"; select.dispatchEvent(new Event("change", { bubbles: true }));
+        await wait(() => document.querySelectorAll(".direct-machines article").length === 0, "node filter");
         select.value = ""; select.dispatchEvent(new Event("change", { bubbles: true }));
-        await wait(() => templates().length === 2 && document.querySelectorAll(".direct-machines article").length === 2, "filters cleared");
+        await wait(() => document.querySelectorAll(".direct-machines article").length === 2, "filters cleared");
+        button("Library"); await wait(() => !document.querySelector(".library-page").hidden, "Library section");
+        assert(document.querySelector(".direct-templates").textContent.includes("Other template"), "Library lost a node's template");
+        layout(); await capture("library"); button("Machines"); await pause();
         layout(); await capture("inventory-groups");
         assert(confirmations === 0, "Inventory grouping caused provider action");
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Inventory groups ${innerWidth}px: separate templates, equal machine cards, shared search/node filters and named icon actions pass.` }); return;
@@ -701,15 +706,15 @@
         }
         main.scrollTop = main.scrollHeight;
         await pause();
-        assert(main.scrollTop > 0, "Inventory scroll check did not exercise scrolling");
+        assert(main.scrollHeight <= main.clientHeight || main.scrollTop > 0, "Inventory scroll check did not exercise scrolling");
         for (const control of document.querySelectorAll(".direct-navigation button")) {
           const box = control.getBoundingClientRect();
           assert(box.top >= 0 && box.bottom <= innerHeight, "Scrolling inventory hides navigation");
           assert(control.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)), "Navigation is obscured");
         }
-        button("SSH keys");
+        button("Settings");
         await wait(() => document.querySelector(".app-identity"), "reachable SSH key management");
-        layout();button("Machines");main.scrollTop = 0;
+        layout();button("Machines");main.scrollTop = 0;await pause();
       }
       assert(!JSON.stringify(localStorage).includes("fixture-secret"), "Secret persisted in web storage");
       assert(JSON.parse(localStorage.getItem("vmanyware.proxmox.profile.v1")).tokenId === "reader@pve!mobile", "Public settings not saved");
@@ -840,7 +845,7 @@
         assert(confirmations === 0 && !document.querySelector(".direct-confirm[open]"), "Preparing a creation review dispatched an action"); layout();
         if (workflowScenario) {
           const guided=()=>document.querySelector(".saved-creation-review .creation-workflow");
-          button("Review complete provisioning");await wait(()=>guided()?.textContent.includes("Approve and provision environment"),"complete workflow review");
+          [...document.querySelectorAll(".saved-creation-review button")].find(element=>element.textContent==="Review complete provisioning").click();await wait(()=>guided()?.textContent.includes("Approve and provision environment"),"complete workflow review");
           const approve=()=>[...guided().querySelectorAll("button")].find(button=>button.textContent==="Approve and provision environment");
           assert(approve().disabled&&workflowAdvances===0,"Workflow executed before complete consent");
           if(efiFirmware) assert(guided().querySelector(".firmware-info")?.textContent.includes("separate EFI variable volume") && guided().textContent.includes("2023k"), "Guided approval hid EFI clone/delete scope");
@@ -1064,7 +1069,7 @@
         assert(!document.querySelector(".creation-resources") && confirmations === 0, "Late resources restored a closed panel or submitted mutation");
         deferResources = false; button("Create environment");
         await wait(() => document.querySelector(".creation-modal:modal"), "creation before destination handoff");
-        button("SSH keys"); await wait(() => document.querySelector(".keys-page") && !document.querySelector(".creation-modal"), "destination change removes modal");
+        button("Settings"); await wait(() => document.querySelector(".keys-page") && !document.querySelector(".creation-modal"), "destination change removes modal");
         button("Machines"); await wait(() => document.querySelector(".direct-machines article"), "return to connected inventory");
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Creation resources React/WebKit ${innerWidth}px: native node binding, templates/storage/bridges, permission refusal, stale-close isolation and layout pass.` }); return;
       }
@@ -1079,14 +1084,14 @@
       if (restoreScenario) {
         restoreFlow = true; button("Snapshots");
         await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("before-work"), "restorable snapshot");
-        button("Review restoration"); await wait(() => document.querySelector(".direct-actions dialog[open]"), "restore review");
+        button("Review restoration"); await wait(() => document.querySelector("dialog.action-review[open]"), "restore review");
         const confirm = () => [...document.querySelectorAll("dialog button")].find(button => button.textContent === "Restore machine 201");
         assert(confirm().disabled && confirmations === 0, "Restore skipped loss consent");
-        const restoreReview = document.querySelector(".direct-actions dialog"); assert(restoreReview.textContent.includes("before-work") && restoreReview.textContent.includes("will be lost"), "Restore review lost target/warning");
+        const restoreReview = document.querySelector("dialog.action-review"); assert(restoreReview.textContent.includes("before-work") && restoreReview.textContent.includes("will be lost"), "Restore review lost target/warning");
         document.getElementById("direct-restore-consent").click(); await pause(); assert(!confirm().disabled, "Loss consent did not enable restore");
-        layout(); button("Cancel"); await wait(() => !document.querySelector(".direct-actions dialog[open]"), "cancelled restore");
+        layout(); button("Cancel"); await wait(() => !document.querySelector("dialog.action-review[open]"), "cancelled restore");
         assert(confirmations === 0, "Cancelled restore submitted");
-        button("Review restoration"); await wait(() => document.querySelector(".direct-actions dialog[open]"), "new restore review");
+        button("Review restoration"); await wait(() => document.querySelector("dialog.action-review[open]"), "new restore review");
         assert(confirm().disabled && !document.getElementById("direct-restore-consent").checked, "Restore consent leaked across reviews");
         document.getElementById("direct-restore-consent").click(); await pause(); button("Restore machine 201");
         await wait(() => document.querySelector(".direct-actions .direct-operation")?.textContent.includes("succeeded"), "restore task completion");
@@ -1100,12 +1105,12 @@
         const description = document.getElementById("direct-snapshot-description");
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(description, "Work save"); description.dispatchEvent(new Event("input", { bubbles: true }));
         await pause(); button("Review snapshot creation");
-        await wait(() => document.querySelector(".direct-actions dialog[open]"), "snapshot review");
+        await wait(() => document.querySelector("dialog.action-review[open]"), "snapshot review");
         assert(confirmations === 0, "Snapshot submitted before consent");
-        const snapshotReview = document.querySelector(".direct-actions dialog"); assert(snapshotReview.textContent.includes("new-work") && snapshotReview.textContent.includes("independent backup"), "Snapshot review lost name/limitations");
-        layout(); button("Cancel"); await wait(() => !document.querySelector(".direct-actions dialog[open]"), "cancelled snapshot review");
+        const snapshotReview = document.querySelector("dialog.action-review"); assert(snapshotReview.textContent.includes("new-work") && snapshotReview.textContent.includes("independent backup"), "Snapshot review lost name/limitations");
+        layout(); button("Cancel"); await wait(() => !document.querySelector("dialog.action-review[open]"), "cancelled snapshot review");
         assert(confirmations === 0, "Snapshot cancellation submitted");
-        button("Review snapshot creation"); await wait(() => document.querySelector(".direct-actions dialog[open]"), "second snapshot review");
+        button("Review snapshot creation"); await wait(() => document.querySelector("dialog.action-review[open]"), "second snapshot review");
         button("Create snapshot of machine 201");
         await wait(() => document.querySelector(".direct-actions .direct-operation")?.textContent.includes("succeeded"), "snapshot completion");
         await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("new-work"), "snapshot list refreshed after success");

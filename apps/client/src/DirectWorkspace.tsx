@@ -1,7 +1,9 @@
 import { ServerSummary, type NodeCapacity } from "./ServerSummary";
 import type { Recreation } from "./CreationPlan";
 import { DirectEnvironments } from "./DirectEnvironments";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { t } from "./i18n";
+import type { View } from "./views";
 import { useRefreshListener } from "./pullRefresh";
 import { invoke } from "@tauri-apps/api/core";
 import { BrandMark } from "./BrandMark";
@@ -29,7 +31,13 @@ function sameSettings(profile: PublicProfile | null, endpoint: string, tokenId: 
   catch { return false; }
 }
 
-export function DirectWorkspace({ native, visible = true }: { native: boolean; visible?: boolean }) {
+const gib = (bytes: number) => `${Math.round(bytes / 1024 ** 3 * 10) / 10} GiB`;
+
+type Props = { native: boolean; view: View; onNavigate: (view: View) => void; onPending: (count: number) => void; library: ReactNode; settings: ReactNode };
+
+/** Owns the Proxmox connection and renders every section that depends on it. */
+export function DirectWorkspace({ native, view, onNavigate, onPending, library, settings }: Props) {
+  const [activityHost, setActivityHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState(savedProfile);
   const [endpoint, setEndpoint] = useState(saved?.endpoint ?? "https://");
   const [tokenId, setTokenId] = useState(saved?.tokenId ?? "");
@@ -52,7 +60,8 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
   const [snapshotTarget, setSnapshotTarget] = useState<SnapshotTarget | null>(null);
   const epoch = useRef(0), connection = useRef<number | null>(null);
   // A guest SSH handoff changes destinations; never leave an invisible modal open.
-  useEffect(() => { if (!visible) setShowCreationResources(false); }, [visible]);
+  // The native tab bar stays usable above a web modal: leaving a section closes its sheets.
+  useEffect(() => { setShowCreationResources(false); setSnapshotTarget(null); }, [view]);
 
   useEffect(() => () => {
     epoch.current++;
@@ -155,30 +164,33 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
     connection.current = null;
     setInventory(null); setSecret(""); setError(""); setBusy(false); setQuery(""); setNode(""); setDirectActionRequest(null); setSnapshotTarget(null);
     if (id !== null) void invoke("disconnect_proxmox", { connectionId: id }).catch(() => {});
+    onNavigate("machines");
   }
 
-  if (!inventory) return <main className="connect-screen direct-workspace">
-    <aside className="connect-intro" aria-label="Getting started">
-      <div className="intro-brand"><BrandMark size={56} />VMAnyware</div>
-      <p className="eyebrow">Your infrastructure. Within reach.</p>
-      <h2>A little closer<br />to your machines.</h2>
-      <p>Manage your Proxmox environments and pick up your work, wherever you are.</p>
-      <ol className="connect-guide">
-        <li><span>01</span><div><strong>Connect your server</strong><p>Use your Proxmox address and an API token.</p></div></li>
-        <li><span>02</span><div><strong>Make yourself at home</strong><p>Find your machines or prepare a reusable environment.</p></div></li>
-        <li><span>03</span><div><strong>Get to work</strong><p>Open a guest terminal over your network or VPN.</p></div></li>
-      </ol>
-      <div className="connect-reassurance"><Icon name="shield" size={20} /><span>A direct, encrypted connection to your server.</span></div>
-    </aside>
+
+  const machines = inventory ? inventory.machines.filter(machine => !machine.template && (!node || machine.node === node)
+    && `${machine.name ?? ""} ${machine.vmid} ${machine.node}`.toLowerCase().includes(query.toLowerCase())) : [];
+  const templates = inventory ? inventory.machines.filter(machine => machine.template) : [];
+  const groups = [
+    { key: "running", title: t("Running"), items: machines.filter(machine => machine.status === "running") },
+    { key: "stopped", title: t("Stopped"), items: machines.filter(machine => machine.status === "stopped") },
+    { key: "other", title: t("Other"), items: machines.filter(machine => machine.status !== "running" && machine.status !== "stopped") },
+  ].filter(group => group.items.length);
+  const running = inventory ? inventory.machines.filter(machine => !machine.template && machine.status === "running").length : 0;
+  const stopped = inventory ? inventory.machines.filter(machine => !machine.template && machine.status === "stopped").length : 0;
+  const host = inventory ? new URL(inventory.endpoint).host : "";
+  const machineName = (machine: Machine) => machine.name || `${machine.type === "lxc" ? t("Container") : "VM"} ${machine.vmid}`;
+  const goToMachines = <button type="button" className="primary" onClick={() => onNavigate("machines")}>{t("Connect to Proxmox")}</button>;
+
+  return <>
+    {!inventory && <main className="connect-screen direct-workspace" hidden={view !== "machines"}>
+      <div className="connect-brand"><BrandMark size={48} /><span>VMAnyware</span></div>
     <form className="connect-card" onSubmit={connect} aria-busy={busy}>
-      <p className="eyebrow">Let's get connected</p>
       <h1>Connect to Proxmox</h1>
       <p>Enter your server details to see your machines.</p>
-      <div className="connection-section-label"><span>1</span>Server address</div>
       <label htmlFor="pve-url">Proxmox address</label>
       <input id="pve-url" type="url" inputMode="url" value={endpoint} onChange={event => setEndpoint(event.target.value)} placeholder="https://pve.example.com:8006" required disabled={busy} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="pve-url-hint" />
       <p className="hint" id="pve-url-hint">The HTTPS address of Proxmox itself, usually on port 8006.</p>
-      <div className="connection-section-label"><span>2</span>API access</div>
       <label htmlFor="pve-token-id">API token ID</label>
       <input id="pve-token-id" value={tokenId} onChange={event => setTokenId(event.target.value)} placeholder="user@pve!vmanyware" required disabled={busy} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
       {canStoreToken && hasSavedToken && <label className="check"><input type="checkbox" checked={useSavedToken} onChange={event => { setUseSavedToken(event.target.checked); setRememberToken(false); setSecret(""); }} disabled={busy} />Use the saved token for these connection settings</label>}
@@ -188,7 +200,6 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
       </>}
       {usingSavedToken && <p className="hint">The app will read the token from secure storage. Uncheck this option to enter another token.</p>}
       <details className="connection-help"><summary>Where do I find my API token?</summary><p className="hint">In the Proxmox web interface, open Datacenter → Permissions → API Tokens. Use the full token ID (user@realm!token-name) and its secret. The token's permissions determine which machines and actions you can access.</p></details>
-      <div className="connection-section-label"><span>3</span>Trust & preferences</div>
       <details open={saved?.caPem ? true : undefined}>
         <summary>Private certificate authority</summary>
         <label htmlFor="pve-ca">Trusted public CA certificate (PEM)</label>
@@ -212,49 +223,78 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
         setSaved(null); setEndpoint("https://"); setTokenId(""); setCaPem(""); setSecret(""); setUseSavedToken(false); setRememberToken(false);
       }}>Forget saved connection settings</button>}
     </form>
-    <DirectEnvironments native={native} />
-  </main>;
+    </main>}
 
-  const machines = inventory.machines.filter(machine => (!node || machine.node === node)
-    && `${machine.name ?? ""} ${machine.vmid} ${machine.node}`.toLowerCase().includes(query.toLowerCase()));
-  const visibleMachines = machines.filter(machine => !machine.template);
-  const visibleTemplates = machines.filter(machine => machine.template);
-  const running = inventory.machines.filter(machine => !machine.template && machine.status === "running").length;
-  const stopped = inventory.machines.filter(machine => !machine.template && machine.status === "stopped").length;
-  const templates = inventory.machines.filter(machine => machine.template).length;
-  return <div className="direct-workspace app no-nav"><div className="main">
-    <header className="topbar">
-      <div className="title"><div><p className="eyebrow">Your infrastructure</p><h1>Machines</h1><p>Virtual machines, containers and templates.</p></div></div>
-      <div className="topbar-actions"><button type="button" className="primary" aria-haspopup="dialog" onClick={() => { setRecreation(null); setShowCreationResources(true); }}><Icon name="plus" />Create environment</button></div>
-    </header>
-    <main className="content stack" aria-busy={busy}>
-      <p role="status" className="inventory-status"><span className={`status-dot${error ? " stale" : ""}`} aria-hidden="true" />{busy ? "Reading Proxmox inventory…" : `Last read at ${observed}. ${inventory.machines.length} machines visible to this token.`}</p>
-      {error && <div role="alert" className="banner"><p className="error">{error}</p><p>The list below is from the last successful read.</p></div>}
-      {showCreationResources && <CreationResourcesDialog key={`resources.${inventory.connectionId}.${recreation?.instanceId ?? "new"}`} recreation={recreation} connectionId={inventory.connectionId} nodes={inventory.nodes} onClose={() => setShowCreationResources(false)} />}
-      <ServerSummary nodes={inventory.nodes} counts={{ machines: inventory.machines.length, running, stopped, templates }} />
-      <section className="direct-node-strip" aria-label="Server connection"><div className="server-connection"><Icon name="link" /><span>{new URL(inventory.endpoint).host}<small>Proxmox {inventory.version}</small></span><button type="button" className="icon ghost" aria-label="Disconnect" title="Disconnect from Proxmox" onClick={disconnect}><Icon name="disconnect" /><span className="sr-only">Disconnect</span></button></div></section>
-      <div className="direct-filters"><div><label htmlFor="machine-search">Search machines</label><input id="machine-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name, VMID or node" /></div><div><label htmlFor="machine-node">Node</label><select id="machine-node" value={node} onChange={event => setNode(event.target.value)}><option value="">All nodes</option>{inventory.nodes.map(item => <option key={item.node}>{item.node}</option>)}</select></div><button type="button" className="icon" aria-label={busy ? "Refreshing…" : "Refresh"} title="Refresh machines" disabled={busy} onClick={() => void refresh()}><Icon name="refresh" /><span className="sr-only">{busy ? "Refreshing…" : "Refresh"}</span></button></div>
-      <section aria-labelledby="virtual-machines-heading" className="inventory-group"><header className="inventory-group-heading"><div><h2 id="virtual-machines-heading">Virtual machines & containers <span>{visibleMachines.length}</span></h2><p>Your runnable machines, with power and snapshot controls.</p></div></header><div aria-label="Machines" className="direct-machines">
-        {visibleMachines.map(machine => <article className="panel machine-card" key={`${machine.node}.${machine.type}.${machine.vmid}`}><div className="panel-body">
-          <div className="machine-kind"><span className="machine-symbol"><Icon name={machine.template ? "file" : machine.type === "lxc" ? "terminal" : "servers"} size={22} /></span><span>{machine.template ? "Template" : machine.type === "lxc" ? "LXC container" : "Virtual machine"}</span><span className="machine-id">#{machine.vmid}</span></div>
-          <div className="direct-machine-title"><h2>{machine.name || `${machine.type === "lxc" ? "Container" : "VM"} ${machine.vmid}`}</h2><span className={`chip power-${machine.status === "running" ? "running" : machine.status === "stopped" ? "stopped" : "unknown"}`}>{machine.status}</span></div>
-          <p className="machine-location">{machine.node} · {machine.vmid}</p>
-          <dl className="machine-specs"><div><dt>CPU</dt><dd>{machine.maxcpu ?? "Unknown"}<span>{machine.maxcpu !== null ? " vCPU" : ""}</span></dd></div><div><dt>Memory</dt><dd>{machine.maxmem !== null ? `${Math.round(machine.maxmem / 1024 / 1024)}` : "Unknown"}<span>{machine.maxmem !== null ? " MiB" : ""}</span></dd></div></dl>
-          {!machine.template && <div className="direct-machine-actions">
-            <button type="button" className="icon" aria-label={`Snapshots for ${machine.name || machine.vmid}`} title="Snapshots" onClick={() => setSnapshotTarget({ node: machine.node, vmid: machine.vmid, type: machine.type })}><Icon name="camera" size={18} /><span className="sr-only">Snapshots</span></button>
-            {machine.status === "stopped" && <button type="button" className="icon" aria-label={`Start for ${machine.name || machine.vmid}`} title="Start" disabled={busy || powerRequest !== null || machine.status !== "stopped"} onClick={() => setDirectActionRequest({ target: { node: machine.node, vmid: machine.vmid, type: machine.type }, action: "start" })}><Icon name="play" size={18} /><span className="sr-only">Start</span></button>}
-            {machine.status === "running" && <button type="button" className="icon" aria-label={`Shut down for ${machine.name || machine.vmid}`} title="Shut down" disabled={busy || powerRequest !== null || machine.status !== "running"} onClick={() => setDirectActionRequest({ target: { node: machine.node, vmid: machine.vmid, type: machine.type }, action: "shutdown" })}><Icon name="power" size={18} /><span className="sr-only">Shut down</span></button>}
-          </div>}
-        </div></article>)}
-        {!visibleMachines.length && <div className="empty"><h3>{query || node ? "No matching machines" : "No virtual machines or containers visible"}</h3><p>{query || node ? "Try a different search or node." : "This API token may only have access to templates, or this server has no machines yet."}</p></div>}
-      </div></section>
-      <section aria-labelledby="templates-heading" className="inventory-group"><header className="inventory-group-heading"><div><h2 id="templates-heading">Templates <span>{visibleTemplates.length}</span></h2><p>Reusable sources for new environments. Templates are not running machines.</p></div></header><div className="direct-templates">
-        {visibleTemplates.map(machine => <article className="panel template-card" key={`${machine.node}.${machine.type}.${machine.vmid}`}><span className="machine-symbol"><Icon name="file" size={22} /></span><div><h3>{machine.name || `Template ${machine.vmid}`}</h3><p>{machine.node} · #{machine.vmid} · {machine.type === "lxc" ? "Container template" : "VM template"}</p></div><span className="chip">Template</span></article>)}
-        {!visibleTemplates.length && <p className="empty-templates">{query || node ? "No templates match your filters." : "No templates visible to this API token."}</p>}
-      </div></section>
-      {snapshotTarget && <DirectSnapshots key={`${inventory.connectionId}.${snapshotTarget.node}.${snapshotTarget.type}.${snapshotTarget.vmid}`} connectionId={inventory.connectionId} target={snapshotTarget} machineName={inventory.machines.find(machine => machine.node === snapshotTarget.node && machine.vmid === snapshotTarget.vmid)?.name} onClose={() => setSnapshotTarget(null)} onCreate={setDirectActionRequest} disabled={busy || powerRequest !== null} revision={snapshotRevision} />}
-      <div className="workspace-records"><DirectEnvironments native={native} connectionId={inventory.connectionId} endpoint={inventory.endpoint} onRecreate={value => { setRecreation(value); setShowCreationResources(true); }} />
-      <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} endpoint={inventory.endpoint} request={powerRequest} onClose={() => setDirectActionRequest(null)} onSettled={() => { refreshAfterAction(); setSnapshotRevision(value => value + 1); }} /></div>
+    {inventory && <div className="direct-workspace app no-nav" hidden={view !== "machines"}><div className="main">
+      <header className="topbar">
+        <div className="title"><div><h1>{t("Machines")}</h1></div></div>
+        <div className="topbar-actions"><button type="button" className="icon" title={t("Refresh")} disabled={busy} onClick={() => void refresh()}><Icon name="refresh" size={20} /><span className="sr-only">{busy ? t("Refreshing…") : t("Refresh")}</span></button><button type="button" className="icon primary" aria-haspopup="dialog" title={t("Create environment")} onClick={() => { setRecreation(null); setShowCreationResources(true); }}><Icon name="plus" size={20} /><span className="sr-only">{t("Create environment")}</span></button></div>
+      </header>
+      <main className="content stack" aria-busy={busy}>
+        <p role="status" className="inventory-status"><span className={`status-dot${error ? " stale" : ""}`} aria-hidden="true" />
+          {busy ? t("Reading Proxmox…") : <>{host}<span className="inventory-status-detail">{t("{running} running · {stopped} stopped · updated {time}", { running, stopped, time: observed })}</span></>}</p>
+        {error && <div role="alert" className="banner"><p className="error">{error}</p><p>{t("The list below is from the last successful read.")}</p></div>}
+        <div className="direct-filters">
+          <div><label htmlFor="machine-search" className="sr-only">{t("Search machines")}</label><input id="machine-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t("Search by name, ID or node")} /></div>
+          {inventory.nodes.length > 1 && <div><label htmlFor="machine-node" className="sr-only">{t("Node")}</label><select id="machine-node" value={node} onChange={event => setNode(event.target.value)}><option value="">{t("All nodes")}</option>{inventory.nodes.map(item => <option key={item.node}>{item.node}</option>)}</select></div>}
+        </div>
+        {groups.map(group => <section key={group.key} aria-labelledby={`machines-${group.key}`} className={`inventory-group ${group.key}`}>
+          <h2 id={`machines-${group.key}`} className="list-heading">{group.title}<span>{group.items.length}</span></h2>
+          <div className="direct-machines list-group" aria-label={t("Machines")}>
+            {group.items.map(machine => <article className="machine-row" key={`${machine.node}.${machine.type}.${machine.vmid}`}>
+              <span className={`machine-state power-${group.key}`} aria-hidden="true" />
+              <div className="machine-row-text">
+                <h3>{machineName(machine)}</h3>
+                <p>{machine.type === "lxc" ? t("Container") : "VM"} {machine.vmid} · {machine.node}{machine.maxcpu !== null ? ` · ${machine.maxcpu} vCPU` : ""}{machine.maxmem !== null ? ` · ${gib(machine.maxmem)}` : ""}</p>
+              </div>
+              <div className="direct-machine-actions">
+                <button type="button" className="icon" aria-label={t("Snapshots for {name}", { name: machineName(machine) })} title={t("Snapshots")} onClick={() => setSnapshotTarget({ node: machine.node, vmid: machine.vmid, type: machine.type })}><Icon name="camera" size={18} /><span className="sr-only">{t("Snapshots")}</span></button>
+                {machine.status === "stopped" && <button type="button" className="icon" aria-label={t("Start {name}", { name: machineName(machine) })} title={t("Start")} disabled={busy || powerRequest !== null} onClick={() => setDirectActionRequest({ target: { node: machine.node, vmid: machine.vmid, type: machine.type }, action: "start" })}><Icon name="play" size={18} /><span className="sr-only">{t("Start")}</span></button>}
+                {machine.status === "running" && <button type="button" className="icon" aria-label={t("Shut down {name}", { name: machineName(machine) })} title={t("Shut down")} disabled={busy || powerRequest !== null} onClick={() => setDirectActionRequest({ target: { node: machine.node, vmid: machine.vmid, type: machine.type }, action: "shutdown" })}><Icon name="power" size={18} /><span className="sr-only">{t("Shut down")}</span></button>}
+              </div>
+            </article>)}
+          </div>
+        </section>)}
+        {!groups.length && <div className="empty"><h3>{query || node ? t("No matching machines") : t("No machines yet")}</h3><p>{query || node ? t("Try another search.") : t("Create an environment, or check what this API token can see.")}</p></div>}
+      </main>
+    </div></div>}
+
+    <main className="content stack library-page" hidden={view !== "library"}>
+      <header className="page-heading"><h1>{t("Library")}</h1></header>
+      {library}
+      {inventory && <section aria-labelledby="templates-heading" className="inventory-group">
+        <h2 id="templates-heading" className="list-heading">{t("Templates")}<span>{templates.length}</span></h2>
+        <div className="direct-templates list-group">
+          {templates.map(machine => <article className="machine-row template-card" key={`${machine.node}.${machine.type}.${machine.vmid}`}>
+            <span className="machine-symbol"><Icon name="file" size={20} /></span>
+            <div className="machine-row-text"><h3>{machine.name || `${t("Template")} ${machine.vmid}`}</h3><p>{machine.type === "lxc" ? t("Container template") : t("VM template")} {machine.vmid} · {machine.node}</p></div>
+          </article>)}
+          {!templates.length && <p className="empty-templates">{t("No templates visible to this API token.")}</p>}
+        </div>
+      </section>}
+      <DirectEnvironments key={inventory?.connectionId ?? "offline"} native={native} connectionId={inventory?.connectionId} endpoint={inventory?.endpoint} onRecreate={inventory ? value => { setRecreation(value); setShowCreationResources(true); } : undefined} />
     </main>
-  </div></div>;
+
+    <main className="content stack activity-page" hidden={view !== "activity"}>
+      <header className="page-heading"><h1>{t("Activity")}</h1></header>
+      {!inventory && <div className="empty"><h3>{t("Not connected")}</h3><p>{t("Connect to your Proxmox server to follow what this device asked it to do.")}</p>{goToMachines}</div>}
+      <div ref={setActivityHost} className="activity-host" />
+    </main>
+
+    <main className="content stack settings-page keys-page" hidden={view !== "settings"}>
+      <header className="page-heading"><h1>{t("Settings")}</h1></header>
+      <section className="panel" aria-labelledby="server-settings-heading"><div className="panel-header"><h2 id="server-settings-heading">{t("Proxmox server")}</h2></div><div className="panel-body stack">
+        {inventory ? <>
+          <div className="server-connection"><Icon name="link" /><span>{host}<small>Proxmox {inventory.version} · {tokenId}</small></span></div>
+          <ServerSummary nodes={inventory.nodes} counts={{ machines: inventory.machines.length, running, stopped, templates: templates.length }} />
+          <button type="button" className="danger" onClick={disconnect}><Icon name="disconnect" />{t("Disconnect")}</button>
+        </> : <><p>{t("Not connected.")}</p>{goToMachines}</>}
+      </div></section>
+      {settings}
+    </main>
+
+    {inventory && showCreationResources && <CreationResourcesDialog key={`resources.${inventory.connectionId}.${recreation?.instanceId ?? "new"}`} recreation={recreation} connectionId={inventory.connectionId} nodes={inventory.nodes} onClose={() => setShowCreationResources(false)} />}
+    {inventory && snapshotTarget && <DirectSnapshots key={`${inventory.connectionId}.${snapshotTarget.node}.${snapshotTarget.type}.${snapshotTarget.vmid}`} connectionId={inventory.connectionId} target={snapshotTarget} machineName={inventory.machines.find(machine => machine.node === snapshotTarget.node && machine.vmid === snapshotTarget.vmid)?.name} onClose={() => setSnapshotTarget(null)} onCreate={setDirectActionRequest} disabled={busy || powerRequest !== null} revision={snapshotRevision} />}
+    {inventory && <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} endpoint={inventory.endpoint} request={powerRequest} historyHost={activityHost} onPending={onPending} onClose={() => setDirectActionRequest(null)} onSettled={() => { refreshAfterAction(); setSnapshotRevision(value => value + 1); }} />}
+  </>;
 }

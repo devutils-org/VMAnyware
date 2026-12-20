@@ -43,8 +43,7 @@ export function LocalDefinitions({ native }: { native: boolean }) {
     } catch (reason) { if (active.current && epoch.current === current) setError(String(reason)); }
     finally { removing.current = false; if (active.current && epoch.current === current) setBusy(false); }
   }
-  return <main className="content stack local-definitions"><header className="page-heading"><p className="eyebrow">Define once. Use again.</p><h1>Environment definitions</h1>
-    <p>Save reusable configuration on this device. Saving does not create or change a VM.</p></header>
+  return <div className="stack local-definitions">
     <div className="definitions-layout"><section className="panel"><div className="panel-header"><h2>Definition YAML</h2><span className="section-caption">Environment blueprint</span></div><div className="panel-body stack">
       <label htmlFor="local-definition-yaml">Version 1 environment definition</label>
       <textarea id="local-definition-yaml" rows={18} value={yaml} onChange={event => { setYaml(event.target.value); setNotice(""); setError(""); }} disabled={busy} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
@@ -75,5 +74,5 @@ export function LocalDefinitions({ native }: { native: boolean }) {
       </Modal>}
       <p className="hint">Loading exposes canonical YAML for copying/export. Comments and formatting are normalized. Provisioning and instance history remain separate from this desired configuration.</p>
     </div></section></div>
-  </main>;
+  </div>;
 }

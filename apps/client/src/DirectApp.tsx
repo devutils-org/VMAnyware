@@ -7,30 +7,32 @@ import { Keychain } from "./Keychain";
 import { Sessions } from "./Sessions";
 import { LocalDefinitions } from "./LocalDefinitions";
 import { BrandMark } from "./BrandMark";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import { PULL_THRESHOLD, usePullToRefresh } from "./pullRefresh";
+import { t } from "./i18n";
+import type { View } from "./views";
 
-type View = "machines" | "sessions" | "keys" | "definitions";
-
-/** System tab bar (Liquid Glass on iOS 26+); the iOS-only native plugin rejects elsewhere. */
-const NATIVE_TABS: { id: View; title: string; symbol: string }[] = [
-  { id: "machines", title: "Machines", symbol: "server.rack" },
-  { id: "definitions", title: "Definitions", symbol: "doc.text" },
-  { id: "sessions", title: "SSH", symbol: "terminal" },
-  { id: "keys", title: "Keys", symbol: "key" },
+/** Five sections, the iOS tab bar's limit; SF Symbols on iOS, the app's icons elsewhere. */
+const TABS: { id: View; title: string; symbol: string; icon: IconName }[] = [
+  { id: "machines", title: t("Machines"), symbol: "server.rack", icon: "servers" },
+  { id: "terminal", title: t("Terminal"), symbol: "terminal", icon: "terminal" },
+  { id: "library", title: t("Library"), symbol: "books.vertical", icon: "library" },
+  { id: "activity", title: t("Activity"), symbol: "clock.arrow.circlepath", icon: "activity" },
+  { id: "settings", title: t("Settings"), symbol: "gearshape", icon: "settings" },
 ];
 const COMPACT = "(max-width: 760px)";
 
 /** Proxmox and guest SSH have independent connections and lifetimes. */
 export function DirectApp({ native }: { native: boolean }) {
   const [view, setView] = useState<View>("machines");
+  const [pending, setPending] = useState(0);
   const [sshDraft, setSshDraft] = useState<{ target: ConsoleTarget; revision: number } | null>(null);
   const currentView = useRef(view);
   useEffect(() => { currentView.current = view; }, [view]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
-  const fullWindow = view === "sessions" && maximized && sessions.length > 0;
+  const fullWindow = view === "terminal" && maximized && sessions.length > 0;
   const shell = useRef<HTMLDivElement>(null);
   const [nativeTabs, setNativeTabs] = useState(false);
   const [compact, setCompact] = useState(() => window.matchMedia(COMPACT).matches);
@@ -43,7 +45,7 @@ export function DirectApp({ native }: { native: boolean }) {
   useEffect(() => {
     if (!native) return;
     const listener = addPluginListener<{ id: View }>("native-tabs", "select", ({ id }) => {
-      if (NATIVE_TABS.some(tab => tab.id === id)) setView(id);
+      if (TABS.some(tab => tab.id === id)) setView(id);
     }).catch(() => null);
     return () => { void listener.then(handle => handle?.unregister()); };
   }, [native]);
@@ -72,10 +74,10 @@ export function DirectApp({ native }: { native: boolean }) {
   }, [nativeTabs, view]);
   useEffect(() => {
     if (!native) return;
-    const tabs = NATIVE_TABS.map(tab => ({ ...tab, badge: tab.id === "sessions" && sessions.length ? String(sessions.length) : null }));
+    const tabs = TABS.map(({ id, title, symbol }) => ({ id, title, symbol, badge: badge(id) }));
     invoke("plugin:native-tabs|set_tabs", { tabs, selected: view, hidden: fullWindow || !compact })
       .then(() => setNativeTabs(true), () => setNativeTabs(false));
-  }, [native, view, sessions.length, fullWindow, compact]);
+  }, [native, view, sessions.length, pending, fullWindow, compact]);
   // Only page content scrolls. WebKit may still scroll the window or this overflow-hidden
   // shell (focus, keyboard show/hide), which shifts the navigation: undo that drift.
   useEffect(() => {
@@ -94,38 +96,39 @@ export function DirectApp({ native }: { native: boolean }) {
   }, []);
   const { pull, refreshing } = usePullToRefresh(compact && !fullWindow);
   const pullShown = refreshing ? PULL_THRESHOLD : pull;
+  function badge(id: View) {
+    const count = id === "terminal" ? sessions.length : id === "activity" ? pending : 0;
+    return count ? String(count) : null;
+  }
   return <DirectSshContext.Provider value={target => {
     if (currentView.current !== "machines") return;
     setSshDraft(previous => ({ target, revision: (previous?.revision ?? 0) + 1 }));
-    setView("sessions");
+    setView("terminal");
   }}><div ref={shell} className={`direct-app direct-workspace${fullWindow ? " app focus-mode" : ""}${nativeTabs ? " native-tabs" : ""}`}>
     {pullShown > 0 && <div className={`pull-refresh${refreshing ? " refreshing" : ""}`} role="status" aria-label={refreshing ? "Refreshing" : "Pull to refresh"}
       style={{ transform: `translate(-50%, ${pullShown}px)`, opacity: Math.min(1, pullShown / PULL_THRESHOLD) }}>
       <span style={refreshing ? undefined : { transform: `rotate(${(pullShown / PULL_THRESHOLD) * 300}deg)` }}><Icon name="refresh" size={20} /></span>
     </div>}
-    {!fullWindow && <nav className="direct-navigation" aria-label="Application">
-      <div className="navigation-brand"><BrandMark size={48} /><div>VMAnyware<span>Your personal cloud</span></div></div>
-      <p className="navigation-label">Workspace</p>
-      <button type="button" aria-current={view === "machines" ? "page" : undefined} onClick={() => setView("machines")}><Icon name="servers" size={20} /><span>Machines</span></button>
-      <button type="button" aria-current={view === "definitions" ? "page" : undefined} onClick={() => setView("definitions")}><Icon name="file" size={20} /><span>Definitions</span></button>
-      <button type="button" aria-current={view === "sessions" ? "page" : undefined} onClick={() => setView("sessions")}><Icon name="terminal" size={20} /><span>SSH sessions{sessions.length ? ` (${sessions.length})` : ""}</span></button>
-      <button type="button" aria-current={view === "keys" ? "page" : undefined} onClick={() => setView("keys")}><Icon name="key" size={20} /><span>SSH keys</span></button>
-      <div className="navigation-footer"><Icon name="link" /><div>Direct to your server<span>At home or over your VPN</span></div></div>
+    {!fullWindow && <nav className="direct-navigation" aria-label={t("Application")}>
+      <div className="navigation-brand"><BrandMark size={40} /><div>VMAnyware</div></div>
+      {TABS.map(tab => <button type="button" key={tab.id} aria-current={view === tab.id ? "page" : undefined} onClick={() => setView(tab.id)}>
+        <Icon name={tab.icon} size={20} /><span>{tab.title}</span>{badge(tab.id) && <span className="navigation-badge" aria-label={t("{count} in progress", { count: badge(tab.id)! })}>{badge(tab.id)}</span>}
+      </button>)}
     </nav>}
-    <div className="direct-machines-view" hidden={view !== "machines"}><DirectWorkspace native={native} visible={view === "machines"} /></div>
-    {view === "definitions" && <LocalDefinitions native={native} />}
-    <div hidden={view !== "sessions"} className="direct-ssh content stack">
-      {!fullWindow && <header className="page-heading"><p className="eyebrow">Your workspace, anywhere</p><h1>SSH sessions</h1><p>Open a terminal on your machine over your local network or VPN.</p></header>}
+    <div className="direct-workspace-view" hidden={view === "terminal"}>
+      <DirectWorkspace native={native} view={view} onNavigate={setView} onPending={setPending}
+        library={view === "library" ? <LocalDefinitions native={native} /> : null}
+        settings={view === "settings" ? <Keychain native={native} panel={(title, body, action) => <section className="panel"><div className="panel-header"><h2>{title}</h2>{action}</div><div className="panel-body">{body}</div></section>} /> : null} />
+    </div>
+    <div hidden={view !== "terminal"} className="direct-ssh content stack">
+      {!fullWindow && <header className="page-heading"><h1>{t("Terminal")}</h1></header>}
       <Sessions sessions={sessions} active={active} onSelect={setActive} onClosed={id => {
         setSessions(current => current.filter(session => session.id !== id));
         if (active === id) setActive(sessions.find(session => session.id !== id)?.id ?? null);
       }} maximized={fullWindow} onToggleMaximize={() => setMaximized(value => !value)} />
-      {!fullWindow && <section className="panel"><div className="panel-header"><h2>New connection</h2></div><div className="panel-body">
-        {view === "sessions" && <Console key={`direct-ssh.${sshDraft?.revision ?? 0}`} native={native} target={sshDraft?.target ?? null} idPrefix="direct-ssh" onSession={session => { setSessions(current => [...current, session]); setActive(session.id); }} onOpenKeychain={() => setView("keys")} />}
+      {!fullWindow && <section className="panel"><div className="panel-header"><h2>{t("New connection")}</h2></div><div className="panel-body">
+        {view === "terminal" && <Console key={`direct-ssh.${sshDraft?.revision ?? 0}`} native={native} target={sshDraft?.target ?? null} idPrefix="direct-ssh" onSession={session => { setSessions(current => [...current, session]); setActive(session.id); }} onOpenKeychain={() => setView("settings")} />}
       </div></section>}
     </div>
-    {view === "keys" && <main className="content stack keys-page"><header className="page-heading"><p className="eyebrow">Access & trust</p><h1>SSH keys</h1><p>Manage your identity and the servers you trust. Your private key stays on this device.</p></header>
-      <Keychain native={native} panel={(title, body, action) => <section className="panel"><div className="panel-header"><h2>{title}</h2>{action}</div><div className="panel-body">{body}</div></section>} />
-    </main>}
   </div></DirectSshContext.Provider>;
 }

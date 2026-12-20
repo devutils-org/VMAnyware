@@ -230,6 +230,29 @@ User-reported gaps fixed on 2026-12-14:
 
 Superseded on 2026-12-20 by the end-to-end run below.
 
+## 2026-12-20 — UI redesign, slice 1: five sections, machine-first, two languages
+
+General audit with Impeccable (`PRODUCT.md`, critique archived in
+`.impeccable/critique/`, 19/40). The owner chose: iPhone first, all four jobs equal
+(machine state, creation, snapshots, terminal), nothing imposed, five tabs, English
+and French following the iPhone language, delivery one screen at a time.
+
+Slice 1 (ADR 0147):
+- Tabs Machines, Terminal, Library, Activity, Settings (native UITabBar symbols
+  server.rack, terminal, books.vertical, clock.arrow.circlepath, gearshape); the
+  Activity tab carries a badge for unfinished work.
+- Machines: large title with refresh and + (create environment), one-line server
+  status, search, machines grouped Running / Stopped / Other in grouped list rows.
+  Server capacity moved to Settings; templates and managed environments to Library;
+  the action history to Activity (portalled from `DirectActions`).
+- Connection screen: no eyebrow, no numbered steps, no marketing column.
+- `i18n.ts` + `i18n.fr.ts`; `Info.ios.plist` declares en and fr localizations.
+  Only the strings of redesigned screens use `t()` so far.
+
+Remaining audit findings for the next slices: the machine screen (tap a machine →
+state, Open terminal, power, snapshots, deletion), then Library, Activity, Settings,
+Connect and Terminal copy, each with its French strings.
+
 ## 2026-12-20 — First full end-to-end run on the iPhone: passed
 
 The user followed `docs/end-to-end-test.md` on the iPhone 15 (cable-installed debug
@@ -276,8 +299,7 @@ TestFlight build 0.1.0 (3) was uploaded on 2026-12-20 at 13:51 (export with
 `@_cdecl("init_plugin_native_tabs")` was internal, so whole-module optimization made
 the symbol local; it is now `public`.
 
-Next task: an Impeccable audit of the app screen by screen, to agree with the user on
-a UX/copy polish list before changing code.
+Next task: done — see the redesign entry above.
 
 Next task: unchanged — documented fresh Proxmox setup (one user, one token,
 pool-scoped grants; ADR first).
