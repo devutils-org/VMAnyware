@@ -3,6 +3,7 @@ import { t } from "./i18n";
 import { CreationPlan, type Recreation } from "./CreationPlan";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "./icons";
+import { openSheet } from "./Modal";
 
 /** Native modal focus containment; closing only dismisses this planning view. */
 export function CreationResourcesDialog(props: Parameters<typeof CreationResources>[0]) {
@@ -10,7 +11,7 @@ export function CreationResourcesDialog(props: Parameters<typeof CreationResourc
   useEffect(() => {
     const previous = document.activeElement;
     const element = dialog.current;
-    element?.showModal();
+    if (element) openSheet(element);
     return () => { element?.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
   }, []);
   return <dialog ref={dialog} className="creation-modal" aria-labelledby="creation-dialog-title" onCancel={event => { event.preventDefault(); props.onClose(); }}>

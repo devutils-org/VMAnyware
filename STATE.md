@@ -308,6 +308,12 @@ Approval, Provisioning) with a progress bar and Back/Next; the logic and
 safety reviews are unchanged, steps 5-6 follow the retained operation and
 cannot go back to editing. WebKit 47/47 at 1440 px and 390 px (one load-timing
 flake passed alone); installed on the iPhone, not yet seen by the owner.
+Owner follow-ups: the global `button + button` inline margin is now cancelled
+app-wide (Settings "Connect to Proxmox" vs "Setup guide" were offset); sheets
+open with focus on the sheet itself, not on their close or Cancel button (no
+ring that looks selected). The WebKit layout() check fails on offset stacked
+buttons, touching side-by-side buttons and a focused button in an open sheet.
+47/47 at 390 and 1440 px; installed on the iPhone.
 Next task: owner recreates the Proxmox setup with the updated guide and runs
 a full creation through the wizard, snapshots and terminal on the device.
 

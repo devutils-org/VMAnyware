@@ -136,14 +136,14 @@ export function CreationWorkflow<T extends WorkflowOperation>({ operation, conne
         <p>Review expires {clock(flow.reviewExpiresAt)}. Execution approval lasts thirty minutes on this app launch and connection. Foreground pauses do not cancel accepted tasks. Unexpected or uncertain outcomes stop execution without replay or automatic cleanup. Snapshots do not guarantee application consistency or constitute independent backups. SSH trust and key use remain separate.</p>
         <label className="check"><input type="checkbox" disabled={busy} checked={defaultUser} onChange={event => setDefaultUser(event.target.checked)} />I verified that {effects.guestUser} is the selected image’s default Cloud-Init user.</label>
         <label className="check"><input type="checkbox" disabled={busy} checked={consent} onChange={event => setConsent(event.target.checked)} />I approve all listed effects for VM {effects.target.vmid} on {effects.target.node}, including any remaining steps.</label>
-        <button className="primary" type="button" disabled={busy || !consent || !defaultUser} onClick={() => void run("approve_proxmox_workflow")}>Approve and provision environment</button>
-        <button type="button" disabled={pausing} onClick={() => void pause()}>Cancel execution review</button>
+        <div className="actions-row"><button className="primary" type="button" disabled={busy || !consent || !defaultUser} onClick={() => void run("approve_proxmox_workflow")}>Approve and provision environment</button>
+        <button type="button" disabled={pausing} onClick={() => void pause()}>Cancel execution review</button></div>
       </>}
       {flow.phase === "active" && <><p>Next steps run only while this view is visible and online. An in-flight step may complete after leaving this view.</p><button type="button" disabled={pausing} onClick={() => void pause()}>Pause guided provisioning</button></>}
       {["paused", "blocked"].includes(flow.phase) && <>
         <p>Use the manual recovery details to read retained tasks or attach a verified task after a lost response. Uncertain actions must be resolved before further execution. If an unsubmitted clone review expired, start a fresh creation plan.</p>
-        <button type="button" disabled={busy || !!flow.busy} onClick={() => void run("read_proxmox_action")}>Read retained provisioning status</button>
-        <button type="button" disabled={busy || !!flow.busy} onClick={() => void run("prepare_proxmox_workflow")}>Review remaining provisioning</button>
+        <div className="actions-row"><button type="button" disabled={busy || !!flow.busy} onClick={() => void run("read_proxmox_action")}>Read retained provisioning status</button>
+        <button type="button" disabled={busy || !!flow.busy} onClick={() => void run("prepare_proxmox_workflow")}>Review remaining provisioning</button></div>
       </>}
     </>}
     {busy && <p role="status">Recording provisioning progress…</p>}{error && <p role="alert" className="error">{error}</p>}

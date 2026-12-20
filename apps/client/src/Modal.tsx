@@ -3,6 +3,17 @@ import { t } from "./i18n";
 import { Icon } from "./icons";
 
 /**
+ * Opens a native modal with focus on the sheet itself rather than on its first
+ * control: the close or Cancel button would otherwise show a focus ring that
+ * looks selected on touch screens. Tab and Escape still work from there.
+ */
+export function openSheet(element: HTMLDialogElement) {
+  element.showModal();
+  element.tabIndex = -1;
+  element.focus({ preventScroll: true });
+}
+
+/**
  * Centered native modal: focus containment, Escape dismissal and focus restoration.
  * Mounting opens it, so hidden content never shifts the surrounding layout.
  * A backdrop click (outside the padded body) also dismisses it.
@@ -12,7 +23,7 @@ export function Modal({ labelledBy, onClose, className = "", children }: { label
   useEffect(() => {
     const previous = document.activeElement;
     const element = dialog.current;
-    if (element && !element.open) element.showModal();
+    if (element && !element.open) openSheet(element);
     return () => { element?.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true }); };
   }, []);
   return <dialog ref={dialog} className={`direct-confirm modal ${className}`.trim()} aria-labelledby={labelledBy}

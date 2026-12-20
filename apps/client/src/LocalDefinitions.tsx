@@ -80,7 +80,7 @@ export function LocalDefinitions({ native }: { native: boolean }) {
       <p>{t("It disappears from this device. Machines already created from it are kept.")}</p>
       {error && <p role="alert" className="error">{error}</p>}
       <div className="direct-confirm-buttons">
-        <button type="button" autoFocus disabled={busy} onClick={() => setRemoval(null)}>{t("Cancel")}<span className="sr-only"> removal</span></button>
+        <button type="button" disabled={busy} onClick={() => setRemoval(null)}>{t("Cancel")}<span className="sr-only"> removal</span></button>
         <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>{busy ? t("Removing…") : <span>{t("Remove")}<span className="sr-only"> definition</span> {removal.name}</span>}</button>
       </div>
     </Modal>}

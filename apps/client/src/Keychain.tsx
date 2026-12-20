@@ -82,7 +82,7 @@ export function Keychain({ native, panel }: { native: boolean; panel: (title: st
         <p className="host-fingerprint"><span>{forgetting.algorithm}</span><code>{forgetting.fingerprint}</code></p>
         <p>{t("The next connection will ask you to verify this server's key again.")}</p>
         {error && <p role="alert" className="error">{error}</p>}
-        <div className="direct-confirm-buttons"><button type="button" autoFocus disabled={working} onClick={() => setForgetting(null)}>{t("Cancel")}</button><button type="button" className="danger" disabled={working} onClick={() => void forget(forgetting)}><Icon name="trash" />{working ? "Forgetting…" : t("Forget host key")}</button></div>
+        <div className="direct-confirm-buttons"><button type="button" disabled={working} onClick={() => setForgetting(null)}>{t("Cancel")}</button><button type="button" className="danger" disabled={working} onClick={() => void forget(forgetting)}><Icon name="trash" />{working ? "Forgetting…" : t("Forget host key")}</button></div>
       </Modal>}
       <p className="hint">{t("Forgetting a key makes the next connection ask you to verify the host again.")}</p>
     </>, <button type="button" className="icon ghost" aria-label={t("Refresh trusted hosts")} title={t("Refresh trusted hosts")} disabled={!native} onClick={() => void load()}><Icon name="refresh" /><span className="sr-only">{t("Refresh")}</span></button>)}

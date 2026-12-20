@@ -516,6 +516,17 @@
         && Math.abs(box.width - bounds[0].width) < 1 && Math.abs(box.top - bounds[0].top) < 1),
       `Mobile navigation targets differ: ${JSON.stringify(bounds.map(({ width, height, top }) => ({ width, height, top })))}`);
     }
+    // No control in an open sheet looks selected before it is used.
+    for (const sheet of document.querySelectorAll("dialog[open]")) assert(!sheet.querySelector("button:focus-visible, button:focus"), `A sheet opened with a focused button: "${sheet.querySelector("button:focus")?.textContent.trim() || sheet.querySelector("button:focus")?.getAttribute("aria-label")}"`);
+    // Sibling buttons stacked one under the other share their left edge;
+    // side by side, they keep a visible gap.
+    for (const second of document.querySelectorAll("button + button")) {
+      const first = second.previousElementSibling;
+      if (!first.getClientRects().length || !second.getClientRects().length || second.closest(".direct-navigation")) continue;
+      const a = first.getBoundingClientRect(), b = second.getBoundingClientRect();
+      if (b.top >= a.bottom - 1) assert(Math.abs(a.left - b.left) < 1, `Stacked buttons offset: "${first.textContent.trim()}" / "${second.textContent.trim()}" (${Math.round(b.left - a.left)}px)`);
+      else if (b.left >= a.right - 1) assert(b.left - a.right >= 4, `Side-by-side buttons touch: "${first.textContent.trim()}" / "${second.textContent.trim()}"`);
+    }
     for (const element of document.querySelectorAll("button:not(.link)")) {
       if (element.getClientRects().length) assert(element.getBoundingClientRect().height >= 44, "Button target smaller than 44px");
     }

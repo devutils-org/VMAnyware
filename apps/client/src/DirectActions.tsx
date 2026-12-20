@@ -1,5 +1,5 @@
 import { Icon } from "./icons";
-import { DialogButton } from "./Modal";
+import { DialogButton, openSheet } from "./Modal";
 import { RecreationLineage, type RecreationSource } from "./RecreationLineage";
 import { CreationRecovery } from "./CreationRecovery";
 import { CreationWorkflow, manualWorkflowAvailable, type WorkflowEvidence } from "./CreationWorkflow";
@@ -118,7 +118,7 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
   }, [request, connectionId]);
 
   useEffect(() => {
-    if (review && !dialog.current?.open) dialog.current?.showModal();
+    if (review && !dialog.current?.open) openSheet(dialog.current!);
     if (!review && dialog.current?.open) dialog.current.close();
   }, [review]);
 
@@ -289,7 +289,7 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
           <label className="check"><input id="direct-restore-consent" type="checkbox" checked={lossAccepted} onChange={event => setLossAccepted(event.target.checked)} disabled={working} />{t("I accept losing the changes since {snapshot}.", { snapshot: review.restore.snapshot.name })}</label></>}
         {review.action === "shutdown" && <p>{t("A clean shutdown: running work may be interrupted, nothing is forced off.")}</p>}
         <p className="hint">{t("This review expires after two minutes. Disconnecting afterwards does not cancel the task.")}</p>
-        <div className="direct-confirm-buttons"><button type="button" autoFocus disabled={working} onClick={() => void finishReview(false)}>{t("Cancel")}</button><button type="button" className={review.action === "shutdown" || review.action === "restore" ? "danger" : "primary"} disabled={working || (review.action === "restore" && !lossAccepted)} onClick={() => void finishReview(true)}>{working ? t("Sending…") : confirmLabel(review.action)}</button></div>
+        <div className="direct-confirm-buttons"><button type="button" disabled={working} onClick={() => void finishReview(false)}>{t("Cancel")}</button><button type="button" className={review.action === "shutdown" || review.action === "restore" ? "danger" : "primary"} disabled={working || (review.action === "restore" && !lossAccepted)} onClick={() => void finishReview(true)}>{working ? t("Sending…") : confirmLabel(review.action)}</button></div>
       </>}
     </dialog>
   </>;

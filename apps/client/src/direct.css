@@ -506,7 +506,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .definitions-list .definition-record + .definition-record { border-top: 1px solid var(--line); }
 .definitions-list h3 { margin: 0; font-size: 16px; }
 .definitions-list p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
-.direct-app .definition-actions { display: flex; gap: 2px; margin: 0; }
+.direct-app .definition-actions { display: flex; gap: 4px; margin: 0; }
 .direct-app .definition-actions button { width: 44px; padding: 0; justify-content: center; border-color: transparent; background: transparent; color: var(--accent); }
 .direct-app .definition-actions button.danger { color: var(--danger); }
 .definition-empty { padding: 16px; }
@@ -716,3 +716,11 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .creation-wizard .saved-creation-review > .mono { font-size: 12px; color: var(--muted); }
 .creation-wizard .creation-workflow { margin-top: 8px; gap: 12px; }
 .creation-wizard .creation-workflow > :is(h4, p) { margin: 0; }
+
+/* Buttons are spaced by their container's gap or block margins, never by an
+   inline offset: a stacked second button must line up with the first. */
+.direct-app button + button { margin-left: 0; }
+.direct-app :is(.panel-body, .stack) > button + button { margin-top: 10px; }
+.session-tab { gap: 4px; }
+/* Opening a sheet focuses the sheet itself, so no control shows a focus ring until it is used. */
+dialog:focus, dialog:focus-visible { outline: none; }
