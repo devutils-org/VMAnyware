@@ -5,7 +5,8 @@ import { CreationCompletion, type ProvisioningEvidence } from "./CreationComplet
 import type { PackageStage } from "./CreationPackages";
 import type { FirstStartStage } from "./CreationFirstStart";
 import { CreationCloudInit, type CloudInitStage } from "./CreationCloudInit";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { CreationCpuMemory, type ResourceStage } from "./CreationCpuMemory";
 import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
@@ -19,7 +20,12 @@ const blankAttestation = { imageVerified: false, defaultUserPasswordLocked: fals
 type Plan = { planHash: string; inputs: { recreationSource?: RecreationSource | null; firmware?: Firmware | null; image: string; sourceDiskBytes: number; cloudInitDrive: string; resources: { cpu: number; memoryMiB: number; diskGiB: number }; request: Mapping }; unverified: string[] };
 
 export type Recreation = { instanceId: string; mapping: Mapping };
-export function CreationPlan({ resources, recreation }: { resources: CreationOptions; recreation?: Recreation | null }) {
+type Selection = { key: "definition" | "template" | "disk" | "storage" | "bridge"; label: string; options: { value: string; label: string }[] };
+type Step = 1 | 2 | 3 | 4 | 5 | 6;
+const STEPS = ["Source", "Destination", "Plan", "Template checks", "Approval", "Provisioning"] as const;
+
+export function CreationPlan({ resources, recreation, nodePicker }: { resources: CreationOptions; recreation?: Recreation | null; nodePicker?: ReactNode }) {
+  const [step, setStep] = useState<Step>(1);
   const [definitions, setDefinitions] = useState<Definition[]>([]);
   const [definitionsReady, setDefinitionsReady] = useState(false);
   const [fields, setFields] = useState({ definition: recreation?.mapping.definitionName ?? "", template: "", storage: "", bridge: "", vlan: "", vmid: "", disk: recreation?.mapping.diskDevice ?? "scsi0", user: recreation?.mapping.guestUser ?? "debian" });
@@ -42,7 +48,7 @@ export function CreationPlan({ resources, recreation }: { resources: CreationOpt
       const result = await invoke<Plan>("read_proxmox_creation_plan", { connectionId: resources.connectionId, retainedInstanceId: recreation?.instanceId ?? null, request: {
         definitionName: definition.name, definitionHash: definition.hash, node: resources.node, templateVmid: Number(fields.template), targetVmid: Number(fields.vmid), storage: fields.storage, bridge: fields.bridge, ...(fields.vlan ? { vlanTag: Number(fields.vlan) } : {}), diskDevice: fields.disk, guestUser: fields.user,
       } });
-      if (active.current) setPlan(result);
+      if (active.current) { setPlan(result); setStep(3); }
     } catch (reason) { if (active.current) setError(String(reason)); }
     finally { if (active.current) setBusy(false); }
   }
@@ -80,12 +86,15 @@ export function CreationPlan({ resources, recreation }: { resources: CreationOpt
     const timer = setInterval(poll, 2500); document.addEventListener("visibilitychange", poll); window.addEventListener("online", poll);
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); window.removeEventListener("online", poll); };
   }, [review?.id, review?.phase, review?.upid, review?.workflow?.phase, busy]);
-  const selections: { key: keyof typeof fields; label: string; options: { value: string; label: string }[] }[] = [
-    { key: "definition", label: "Saved definition", options: definitions.map(item => ({ value: item.name, label: item.name })) },
-    { key: "template", label: "Template for the definition's image", options: resources.templates.map(item => ({ value: String(item.vmid), label: `${item.name || "Unnamed template"} · ${item.vmid}` })) },
-    { key: "storage", label: "Target disk storage", options: resources.storages.map(item => ({ value: item.storage, label: item.storage })) },
-    { key: "bridge", label: "Guest network", options: resources.networks.map(item => ({ value: item.iface, label: item.iface })) },
-    { key: "disk", label: "Primary template disk", options: ["scsi0", "virtio0", "sata0"].map(disk => ({ value: disk, label: disk })) },
+  const storageLabel = (item: CreationOptions["storages"][number]) => item.avail === null ? item.storage : `${item.storage} · ${(item.avail / 1024 ** 3).toFixed(1)} GiB ${t("free")}`;
+  const source: Selection[] = [
+    { key: "definition", label: t("Saved definition"), options: definitions.map(item => ({ value: item.name, label: item.name })) },
+    { key: "template", label: t("Template for the definition's image"), options: resources.templates.map(item => ({ value: String(item.vmid), label: `${item.name || "Unnamed template"} · ${item.vmid}` })) },
+    { key: "disk", label: t("Primary template disk"), options: ["scsi0", "virtio0", "sata0"].map(disk => ({ value: disk, label: disk })) },
+  ];
+  const destination: Selection[] = [
+    { key: "storage", label: t("Target disk storage"), options: resources.storages.map(item => ({ value: item.storage, label: storageLabel(item) })) },
+    { key: "bridge", label: t("Guest network"), options: resources.networks.map(item => ({ value: item.iface, label: item.iface })) },
   ];
   const prerequisites = [
     ...(!definitions.length ? ["Save an environment definition in Definitions, then reopen creation."] : []),
@@ -93,43 +102,73 @@ export function CreationPlan({ resources, recreation }: { resources: CreationOpt
     ...(!resources.storages.length ? ["No active VM disk storage is visible on this node."] : []),
     ...(!resources.networks.length ? [networkPrerequisite(resources)] : []),
   ];
-  if (!definitionsReady || prerequisites.length) return <section className="creation-plan stack"><h3>Before you create an environment</h3>
+  if (!definitionsReady || prerequisites.length) return <section className="creation-plan stack">{nodePicker}<h3>{t("Before you create an environment")}</h3>
     {!definitionsReady ? <p role="status">Reading saved definitions…</p> : error ? <p role="alert" className="error">{error}</p> : <ul>{prerequisites.map(message => <li key={message}>{message}</li>)}</ul>}
+    <h4>{t("Visible to your API token on {node}", { node: resources.node })}</h4>
+    <dl className="wizard-summary">
+      <dt>{t("QEMU templates")}</dt><dd>{resources.templates.length ? resources.templates.map(item => `${item.name || "Unnamed template"} · ${item.vmid}`).join(", ") : t("None")}</dd>
+      <dt>{t("Active VM disk storage")}</dt><dd>{resources.storages.length ? resources.storages.map(storageLabel).join(", ") : t("None")}</dd>
+      <dt>{t("Active bridges and virtual networks")}</dt><dd>{resources.networks.length ? resources.networks.map(item => `${item.iface} · ${item.type}`).join(", ") : t("None")}</dd>
+    </dl>
   </section>;
-  return <section className="creation-plan stack"><h3>{recreation ? "Recreate from retained definition" : "Plan from a saved definition"}</h3>
-    {recreation && <p>Original instance {recreation.instanceId} remains retired. Select current resources and a free VMID. This creates a new instance and requires fresh template verification and execution consent; no historical address or approval is reused. Deleted disk and snapshot contents are not restored.</p>}
-    {!definitions.length && <p>Save a definition in Definitions, then reopen this panel.</p>}
-    <form className="stack" onSubmit={event => void check(event)}><fieldset disabled={busy || !!review} className="stack">
-      {selections.map(({ key, label, options }) => <div key={key}><label htmlFor={`plan-${key}`}>{label}</label><select id={`plan-${key}`} required value={fields[key]} onChange={event => change(key, event.target.value)}><option value="">Select an option</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>)}
-      <label htmlFor="plan-vlan">Access VLAN tag (optional)</label><input id="plan-vlan" type="number" inputMode="numeric" min={1} max={4094} step={1} aria-describedby="plan-vlan-help" value={fields.vlan} onChange={event => change("vlan", event.target.value)} />
-      <p id="plan-vlan-help" className="hint">Leave empty for no tag. Tagged mode needs a VLAN-aware Linux bridge that permits this VLAN (1–4094). Match any tag already configured in the template. The app does not change bridge or switch settings; DHCP and routing must exist in the chosen VLAN.</p>
-      <label htmlFor="plan-vmid">New VMID</label><input id="plan-vmid" type="number" min={100} max={999999999} required value={fields.vmid} onChange={event => change("vmid", event.target.value)} />
-      <label htmlFor="plan-user">Guest username</label><input id="plan-user" required maxLength={32} value={fields.user} onChange={event => change("user", event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-      <p className="hint">Enable QEMU Guest Agent in the template’s Proxmox Options and prepare its service inside the image to start on boot. Live agent and Cloud-Init checks still run after boot.</p>
-      <p className="hint">Choose the template that actually matches your image, its primary disk and guest user. This does not verify installed guest software or reserve resources.</p>
-      <button type="submit" disabled={!fields.definition || !fields.template || !fields.storage || !fields.bridge}>Check creation plan</button>
+  // One screen per step. Steps 1 to 4 are navigated; once a review is saved the
+  // retained operation decides the screen, and there is no way back to editing.
+  const current: Step = review ? (review.phase === "review" && (!review.workflow || review.workflow.phase === "review") ? 5 : 6) : !plan && step > 2 ? 2 : step;
+  const sourceReady = !!(fields.definition && fields.template && fields.disk && fields.user);
+  const attested = Object.values(attestation).every(Boolean);
+  const field = ({ key, label, options }: Selection) => <div key={key}><label htmlFor={`plan-${key}`}>{label}</label><select id={`plan-${key}`} required value={fields[key]} onChange={event => change(key, event.target.value)}><option value="">{t("Select an option")}</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>;
+  return <section className="creation-plan creation-wizard">
+    <div className="wizard-progress" role="group" aria-label={t("Creation steps")}>
+      <ol>{STEPS.map((title, index) => <li key={title} className={index + 1 < current ? "done" : index + 1 === current ? "current" : undefined} aria-current={index + 1 === current ? "step" : undefined}><span className="sr-only">{t(title)}</span></li>)}</ol>
+      <p><span>{t("Step {n} of {total}", { n: current, total: STEPS.length })}</span> · <strong>{t(STEPS[current - 1])}</strong></p>
+    </div>
+    <form className="wizard-form" onSubmit={event => { void check(event); }}><fieldset disabled={busy || !!review}>
+      <div className="wizard-step stack" hidden={current !== 1}>
+        {recreation && <p>Original instance {recreation.instanceId} remains retired. Select current resources and a free VMID. This creates a new instance and requires fresh template verification and execution consent; no historical address or approval is reused. Deleted disk and snapshot contents are not restored.</p>}
+        {nodePicker}
+        {source.map(field)}
+        <div><label htmlFor="plan-user">{t("Guest username")}</label><input id="plan-user" required maxLength={32} value={fields.user} onChange={event => change("user", event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></div>
+        <p className="hint">Choose the template that actually matches your image, its primary disk and guest user. This does not verify installed guest software or reserve resources.</p>
+        <div className="wizard-actions direct-confirm-buttons"><button type="button" className="primary" disabled={!sourceReady} onClick={() => setStep(2)}>{t("Next")}</button></div>
+      </div>
+      <div className="wizard-step stack" hidden={current !== 2}>
+        {destination.map(field)}
+        <div><label htmlFor="plan-vlan">{t("Access VLAN tag (optional)")}</label><input id="plan-vlan" type="number" inputMode="numeric" min={1} max={4094} step={1} aria-describedby="plan-vlan-help" value={fields.vlan} onChange={event => change("vlan", event.target.value)} />
+          <p id="plan-vlan-help" className="hint">Leave empty for no tag. Tagged mode needs a VLAN-aware Linux bridge that permits this VLAN (1–4094). Match any tag already configured in the template. The app does not change bridge or switch settings; DHCP and routing must exist in the chosen VLAN.</p></div>
+        <div><label htmlFor="plan-vmid">{t("New VMID")}</label><input id="plan-vmid" type="number" inputMode="numeric" min={100} max={999999999} required value={fields.vmid} onChange={event => change("vmid", event.target.value)} /></div>
+        {busy && !plan && <p role="status">Checking definition and Proxmox resources…</p>}
+        <div className="wizard-actions direct-confirm-buttons"><button type="button" onClick={() => setStep(1)}>{t("Back")}</button>
+          <button type="submit" disabled={!fields.definition || !fields.template || !fields.storage || !fields.bridge || !fields.vmid}>{t("Check plan")}</button></div>
+      </div>
     </fieldset></form>
-    {busy && <p role="status">Checking definition and Proxmox resources…</p>}
-    {error && <p role="alert" className="error">{error}</p>}
-    {plan && <div className="creation-plan-result stack"><h3>{!review || review.phase === "review" ? "Observed plan · no VM created" : "Retained creation plan"}</h3>
-      <p>{plan.inputs.request.definitionName} · image {plan.inputs.image} · template {plan.inputs.request.templateVmid} → VM {plan.inputs.request.targetVmid} on {plan.inputs.request.node}</p>
-      <p>{plan.inputs.resources.cpu} CPU · {plan.inputs.resources.memoryMiB} MiB RAM · {plan.inputs.resources.diskGiB} GiB disk · {plan.inputs.request.storage} · {plan.inputs.request.bridge} · {plan.inputs.request.vlanTag ? `VLAN ${plan.inputs.request.vlanTag}` : "No VLAN tag"}</p>
-      <p>{(plan.inputs.sourceDiskBytes / 1024 ** 3).toFixed(1)} GiB source disk · Cloud-Init drive {plan.inputs.cloudInitDrive}</p>
+    {error && !review && <p role="alert" className="error">{error}</p>}
+    {plan && <div className="creation-plan-result stack" hidden={current !== 3}>
+      <p className="wizard-lead">{t("Read-only check: no VM has been created.")} <span className="sr-only">Observed plan · no VM created</span></p>
+      <dl className="wizard-summary">
+        <dt>{t("Definition")}</dt><dd>{plan.inputs.request.definitionName} · {plan.inputs.image}</dd>
+        <dt>{t("Machine")}</dt><dd>{t("Template")} {plan.inputs.request.templateVmid} → VM {plan.inputs.request.targetVmid} · {plan.inputs.request.node}</dd>
+        <dt>{t("Resources")}</dt><dd>{plan.inputs.resources.cpu} CPU · {plan.inputs.resources.memoryMiB} MiB RAM · {plan.inputs.resources.diskGiB} GiB</dd>
+        <dt>{t("Storage and network")}</dt><dd>{plan.inputs.request.storage} · {plan.inputs.request.bridge} · {plan.inputs.request.vlanTag ? `VLAN ${plan.inputs.request.vlanTag}` : "No VLAN tag"}</dd>
+        <dt>{t("Source disk")}</dt><dd>{(plan.inputs.sourceDiskBytes / 1024 ** 3).toFixed(1)} GiB · Cloud-Init {plan.inputs.cloudInitDrive}</dd>
+      </dl>
       <FirmwareInfo firmware={plan.inputs.firmware} />
       {plan.inputs.recreationSource && <RecreationLineage source={plan.inputs.recreationSource} />}
-      <p className="mono">Plan SHA-256: {plan.planHash}</p><h4>Still unverified</h4><ul>{plan.unverified.map(item => <li key={item}>{item}</li>)}</ul>
+      <h4>Still unverified</h4><ul className="wizard-unverified">{plan.unverified.map(item => <li key={item}>{item}</li>)}</ul>
+      <p className="mono hint">Plan SHA-256: {plan.planHash}</p>
       <p className="hint">This is a read-only observation. Availability can change; creation will require a fresh review.</p>
-      {!review && <fieldset disabled={busy} className="stack"><legend>Template verification for a saved review</legend>
-        <p>Verify these facts about the exact selected image and guest user before saving a review. A saved review does not create a VM.</p>
-        {([
-          ["imageVerified", "I verified that this template matches the requested image and includes working Cloud-Init."],
-          ["guestAgentPrepared", "I verified that qemu-guest-agent is installed in this image and configured to start on boot using its agent channel."],
-          ["defaultUserPasswordLocked", `I verified that ${plan.inputs.request.guestUser}'s default password is locked.`],
-          ["defaultUserNoAuthorizedKeys", `I verified that ${plan.inputs.request.guestUser} has no inherited authorized keys.`],
-        ] as const).map(([key,label]) => <label className="check" key={key}><input type="checkbox" checked={attestation[key]} onChange={event => setAttestation(current => ({ ...current, [key]: event.target.checked }))} />{label}</label>)}
-        <button type="button" disabled={!Object.values(attestation).every(Boolean)} onClick={() => void saveReview()}>Save creation review</button>
-      </fieldset>}
+      <div className="wizard-actions direct-confirm-buttons"><button type="button" onClick={() => setStep(2)}>{t("Back")}</button><button type="button" className="primary" onClick={() => setStep(4)}>{t("Next")}</button></div>
     </div>}
+    {plan && !review && <fieldset disabled={busy} className="creation-attestation stack" hidden={current !== 4}><legend className="sr-only">Template verification for a saved review</legend>
+      <p className="wizard-lead">{t("Confirm these facts about the selected image. Saving the review still creates no VM.")}</p>
+      <p className="hint">Enable QEMU Guest Agent in the template’s Proxmox Options and prepare its service inside the image to start on boot. Live agent and Cloud-Init checks still run after boot.</p>
+      {([
+        ["imageVerified", "I verified that this template matches the requested image and includes working Cloud-Init."],
+        ["guestAgentPrepared", "I verified that qemu-guest-agent is installed in this image and configured to start on boot using its agent channel."],
+        ["defaultUserPasswordLocked", `I verified that ${plan.inputs.request.guestUser}'s default password is locked.`],
+        ["defaultUserNoAuthorizedKeys", `I verified that ${plan.inputs.request.guestUser} has no inherited authorized keys.`],
+      ] as const).map(([key,label]) => <label className="check" key={key}><input type="checkbox" checked={attestation[key]} onChange={event => setAttestation(current => ({ ...current, [key]: event.target.checked }))} />{label}</label>)}
+      <div className="wizard-actions direct-confirm-buttons"><button type="button" onClick={() => setStep(3)}>{t("Back")}</button><button type="button" className="primary" disabled={!attested} onClick={() => void saveReview()}>{t("Save review")}</button></div>
+    </fieldset>}
     {review && <div className="saved-creation-review stack"><h3>{review.phase === "review" ? "Creation review saved · no VM created" : `Creation · ${review.phase.replace(/_/g," ")}`}</h3><p>Target {review.target.node} / {review.target.vmid} · review expires {clock(review.expiresAt)}</p><p className="mono">Instance {review.creation.instanceId}</p><p role="status">{review.note}</p>
       {review.phase !== "provisioned" && <CreationWorkflow operation={review} connectionId={resources.connectionId} onUpdate={setReview} />}
       {review.phase === "provisioned" ? <CreationCompletion operation={review} connectionId={resources.connectionId} onUpdate={setReview} /> : manualWorkflowAvailable(review) && <details className="manual-provisioning"><summary>Manual stage controls and recovery</summary>
@@ -145,6 +184,7 @@ export function CreationPlan({ resources, recreation }: { resources: CreationOpt
       </details>}
     </div>}
 
+    {review && error && <p role="alert" className="error">{error}</p>}
   </section>;
 }
 

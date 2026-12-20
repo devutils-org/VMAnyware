@@ -303,8 +303,13 @@ affected scenarios at 1440 px; installed on the iPhone, not yet seen by owner.
 One level of boxes: inside a panel, card or sheet, nested sections (details,
 fieldset, trust/identity cards, lists, snapshot rows) are separated by lines;
 the WebKit layout() check now fails on any bordered or filled rounded box drawn
-inside another (47/47 at 390 and 1440 px). Guide fixes from the list below done too (ADR 0148 follow-up). Remaining: the
-stepped creation sheet.
+inside another (47/47 at 390 and 1440 px). Guide fixes from the list below done too (ADR 0148 follow-up). Creation is now a six-step sheet (Source, Destination, Plan, Template checks,
+Approval, Provisioning) with a progress bar and Back/Next; the logic and
+safety reviews are unchanged, steps 5-6 follow the retained operation and
+cannot go back to editing. WebKit 47/47 at 1440 px and 390 px (one load-timing
+flake passed alone); installed on the iPhone, not yet seen by the owner.
+Next task: owner recreates the Proxmox setup with the updated guide and runs
+a full creation through the wizard, snapshots and terminal on the device.
 
 Backlog from that test, to do after it ends (owner asked to wait):
 - Guide: show the values used above each command; validate the machine range

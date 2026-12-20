@@ -679,3 +679,40 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 :is(.panel, .connect-card, dialog, .modal) fieldset { padding-top: 16px; }
 :is(.panel, .connect-card, dialog, .modal) fieldset > legend { float: left; width: 100%; padding: 0; margin-bottom: 8px; }
 :is(.panel, .connect-card, dialog, .modal) details[open] { padding-bottom: 12px; }
+
+/* ---------- creation wizard: one step per screen ---------- */
+.creation-wizard [hidden] { display: none !important; }
+.creation-wizard { display: grid; gap: 20px; }
+.wizard-progress ol { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wizard-progress li { height: 4px; border-radius: 2px; background: var(--line-strong); }
+.wizard-progress li.done { background: var(--accent-border); }
+.wizard-progress li.current { background: var(--accent); }
+.wizard-progress p { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.wizard-progress strong { color: var(--fg); font-weight: 600; }
+.wizard-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.wizard-step label { margin-top: 0; }
+.wizard-lead { margin: 0; color: var(--fg); }
+.creation-node-row { display: flex; gap: 8px; }
+.creation-node-row select { flex: 1; min-width: 0; }
+.direct-app .creation-node-row .icon { width: 46px; flex: none; }
+.wizard-summary { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; }
+.wizard-summary dt { margin-top: 12px; font-size: 12px; color: var(--muted); }
+.wizard-summary dt:first-child { margin-top: 0; }
+.wizard-summary dd { margin: 2px 0 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.creation-attestation .check { margin-top: 0; }
+/* The step's actions stay reachable at the bottom of the sheet. */
+.wizard-actions { position: sticky; bottom: 0; z-index: 1; margin: 8px 0 0; padding: 14px 0 4px; background: var(--surface); border-top: 1px solid var(--line); }
+.creation-modal .creation-wizard .wizard-actions { margin-bottom: -4px; }
+.creation-modal .creation-plan.creation-wizard { margin-top: 0; }
+.creation-wizard .wizard-progress li { min-height: 0; padding: 0; margin: 0; border: 0; }
+.creation-wizard :is(.wizard-form fieldset, fieldset.creation-attestation) { border: 0; padding: 0; margin: 0; }
+.creation-wizard .wizard-step > :first-child, .creation-wizard .creation-attestation > legend + * { margin-top: 0; }
+.creation-plan:not(.creation-wizard) > ul { margin: 0; }
+.creation-plan:not(.creation-wizard) > ul li { padding: 0; border: 0; }
+.creation-plan:not(.creation-wizard) > h4 { margin: 8px 0 0; }
+.creation-wizard .saved-creation-review { gap: 10px; }
+.creation-wizard .saved-creation-review > :is(h3, p) { margin: 0; }
+.creation-wizard .saved-creation-review > h3 { font-size: 17px; }
+.creation-wizard .saved-creation-review > .mono { font-size: 12px; color: var(--muted); }
+.creation-wizard .creation-workflow { margin-top: 8px; gap: 12px; }
+.creation-wizard .creation-workflow > :is(h4, p) { margin: 0; }

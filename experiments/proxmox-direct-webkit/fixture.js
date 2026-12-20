@@ -867,13 +867,13 @@
             find("Recreate from its definition").click();await wait(()=>document.getElementById("plan-definition")?.value==="kernel-lab","retained definition selected without catalog");
             assert(document.querySelector(".creation-plan").textContent.includes("Original instance")&&document.getElementById("plan-vmid").value===""&&document.getElementById("plan-template").value==="","Recreation reused old reservation/resource selection");
             const select=(id,value)=>{const el=document.getElementById(id);Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("change",{bubbles:true}));};
-            select("plan-template","101");select("plan-storage","local-lvm");select("plan-bridge","vmbr0");input("plan-vmid","201");await pause();button("Check creation plan");await wait(()=>document.querySelector(".creation-plan-result"),"fresh recreation plan");
-            const save=[...document.querySelectorAll("button")].find(b=>b.textContent==="Save creation review");assert(save.disabled,"Recreation reused template attestation");
-            for(const box of document.querySelectorAll('.creation-plan-result input[type="checkbox"]')) {box.click();await pause();}
-            button("Check creation plan");await wait(()=>document.querySelector(".creation-plan-result")&&![...document.querySelectorAll("button")].find(b=>b.textContent==="Check creation plan").disabled,"rechecked recreation plan");
-            assert([...document.querySelectorAll('.creation-plan-result input[type="checkbox"]')].every(box=>!box.checked)&&[...document.querySelectorAll("button")].find(b=>b.textContent==="Save creation review").disabled,"Plan recheck reused previous template verification");
-            for(const box of document.querySelectorAll('.creation-plan-result input[type="checkbox"]')) {box.click();await pause();}
-            button("Save creation review");await wait(()=>document.querySelector(".saved-creation-review"),"new recreation review");
+            select("plan-template","101");select("plan-storage","local-lvm");select("plan-bridge","vmbr0");input("plan-vmid","201");await pause();button("Check plan");await wait(()=>document.querySelector(".creation-plan-result"),"fresh recreation plan");
+            const save=[...document.querySelectorAll("button")].find(b=>b.textContent==="Save review");assert(save.disabled,"Recreation reused template attestation");
+            for(const box of document.querySelectorAll('.creation-attestation input[type="checkbox"]')) {box.click();await pause();}
+            button("Check plan");await wait(()=>document.querySelector(".creation-plan-result")&&![...document.querySelectorAll("button")].find(b=>b.textContent==="Check plan").disabled,"rechecked recreation plan");
+            assert([...document.querySelectorAll('.creation-attestation input[type="checkbox"]')].every(box=>!box.checked)&&[...document.querySelectorAll("button")].find(b=>b.textContent==="Save review").disabled,"Plan recheck reused previous template verification");
+            for(const box of document.querySelectorAll('.creation-attestation input[type="checkbox"]')) {box.click();await pause();}
+            button("Save review");await wait(()=>document.querySelector(".saved-creation-review"),"new recreation review");
             assert(document.querySelector(".creation-plan-result .recreation-lineage")?.textContent.includes("c".repeat(32))&&document.querySelector(".creation-plan").textContent.includes("Deleted disk and snapshot contents are not restored"),"Recreation lost observed source or implied disk restore");
             button("Refresh history");await wait(()=>document.querySelector(".direct-actions .recreation-lineage"),"retained recreation lineage in action history");
             const lineage=document.querySelector(".direct-actions .recreation-lineage");assert(lineage.textContent.includes("retained-original-operation")&&lineage.textContent.includes("delete-attempt")&&lineage.textContent.includes("c".repeat(32)),"History lost immutable retired source identifiers");
@@ -897,28 +897,40 @@
       }
       if (planScenario) {
         button("Create environment"); await wait(() => document.getElementById("plan-definition")?.options.length > 1, "saved definition choices");
+        const shown = () => [...document.querySelectorAll(".creation-wizard .wizard-step, .creation-wizard .creation-plan-result, .creation-wizard .creation-attestation")].filter(node => node.getClientRects().length);
+        const stepText = () => document.querySelector(".wizard-progress p").textContent;
+        const visibleButton = text => [...document.querySelectorAll(".creation-wizard button")].find(node => node.textContent === text && node.getClientRects().length);
+        const onStep = (n, label) => { assert(shown().length === 1 && stepText().includes(`${n} of 6`), `Wizard not on step ${n} alone (${label}): ${stepText()}`);
+          const actions = shown()[0].querySelector(".wizard-actions")?.getBoundingClientRect(), sheet = document.querySelector(".creation-modal").getBoundingClientRect();
+          assert(actions && actions.bottom <= sheet.bottom + 1, `Step ${n} actions out of reach`); layout(); };
+        onStep(1, "opening"); assert(visibleButton("Next").disabled && !visibleButton("Back"), "Step one advanced without a source or offered Back");
         const select = (id, value) => { const element = document.getElementById(id); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(element, value); element.dispatchEvent(new Event("change", { bubbles: true })); };
         select("plan-definition", "kernel-lab"); select("plan-template", "101"); select("plan-storage", "local-lvm"); select("plan-bridge", "vmbr0"); input("plan-vmid", "201"); if(accessVlan) input("plan-vlan", String(accessVlan)); await pause();
-        button("Check creation plan"); await wait(() => document.querySelector(".creation-plan-result"), "native creation plan");
-        await capture("creation-plan-result");
+        await pause(); await capture("creation-step-source"); visibleButton("Next").click(); await pause(); onStep(2, "destination");
+        await capture("creation-step-destination"); visibleButton("Back").click(); await pause(); onStep(1, "back to source");
+        assert(document.getElementById("plan-vmid").value === "201", "Back lost destination values"); visibleButton("Next").click(); await pause();
+        visibleButton("Check plan").click(); await wait(() => document.querySelector(".creation-plan-result"), "native creation plan");
+        await pause(); onStep(3, "plan"); await capture("creation-step-plan");
         assert(document.querySelector(".creation-plan-result").textContent.includes("no VM created") && document.querySelector(".creation-plan-result").textContent.includes("Still unverified"), "Plan overstated execution/readiness");
         assert(document.querySelector(".creation-plan-result").textContent.includes("40 GiB") && document.querySelector(".creation-plan-result").textContent.includes("201"), "Plan lost desired resources/target"); layout();
         if (accessVlan) {
           assert(document.querySelector(".creation-plan-result").textContent.includes("VLAN 42"), "Observed plan hid VLAN");
           input("plan-vlan", "43"); await pause();
           assert(!document.querySelector(".creation-plan-result"), "VLAN change retained checked plan or consent");
-          input("plan-vlan", "42"); button("Check creation plan"); await wait(() => document.querySelector(".creation-plan-result"), "fresh tagged plan");
+          input("plan-vlan", "42"); button("Check plan"); await wait(() => document.querySelector(".creation-plan-result"), "fresh tagged plan");
         }
         if (efiFirmware) assert(document.querySelector(".creation-plan-result .firmware-info")?.textContent.includes("UEFI (OVMF)") && document.querySelector(".creation-plan-result .firmware-info").textContent.includes("Secure Boot state remain unverified"), "Plan hid auxiliary firmware or claimed Secure Boot proof");
-        const save = [...document.querySelectorAll("button")].find(button => button.textContent === "Save creation review");
+        const save = [...document.querySelectorAll("button")].find(button => button.textContent === "Save review");
         assert(save.disabled, "Creation review skipped template attestation");
-        const checks = [...document.querySelectorAll(".creation-plan-result input[type=checkbox]")];
+        if (!accessVlan) { visibleButton("Next").click(); await pause(); onStep(4, "template checks"); await capture("creation-step-checks"); }
+        const checks = [...document.querySelectorAll(".creation-attestation input[type=checkbox]")];
         assert(checks.length===4&&document.querySelector(".creation-plan").textContent.includes("prepare its service inside the image"),"Missing explicit guest-agent preparation contract");
         checks[0].click(); checks[2].click(); await pause(); assert(save.disabled, "Partial attestation enabled preparation");
         checks[3].click(); await pause(); assert(save.disabled,"Guest-agent image preparation was optional");
-        checks[1].click(); await pause(); button("Save creation review");
+        checks[1].click(); await pause(); button("Save review");
         await wait(() => document.querySelector(".saved-creation-review"), "durable creation review");
         assert(document.querySelector(".saved-creation-review").textContent.includes("c".repeat(32)), "Saved review lost instance identity");
+        if (!accessVlan) { await pause(); assert(stepText().includes("5 of 6") && !visibleButton("Back"), "Saved review did not move to approval or still offers editing"); layout(); await capture("creation-step-approval"); }
         button("Refresh history"); await wait(() => document.querySelector(".direct-actions").textContent.includes("Create environment"), "creation history label");
         assert(confirmations === 0 && !document.querySelector(".direct-confirm[open]"), "Preparing a creation review dispatched an action"); layout();
         if (workflowScenario) {
@@ -1115,7 +1127,7 @@
         }
         button("Cancel saved creation review"); await wait(() => !document.querySelector(".saved-creation-review"), "cancelled creation review");
         input("plan-vmid", "202"); await pause(); assert(!document.querySelector(".creation-plan-result"), "Changed input retained old plan");
-        button("Check creation plan"); await wait(() => document.querySelector(".creation-plan [role=alert]"), "occupied VMID refusal");
+        button("Check plan"); await wait(() => document.querySelector(".creation-plan [role=alert]"), "occupied VMID refusal");
         assert(confirmations === 0 && !document.querySelector(".creation-plan-result"), "Plan checking submitted an action or retained stale plan");
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Creation plan React/WebKit ${innerWidth}px: saved-definition hash and explicit mapping, read-only report, explicit attestation, retained identity/history, cancellation without dispatch, VMID refusal and layout pass.` }); return;
       }
@@ -1140,9 +1152,9 @@
         assert(document.activeElement === trigger && confirmations === 0, "Creation dismissal lost focus or submitted action");
         button("Create environment"); await wait(() => document.querySelector(".creation-resources")?.textContent.includes("Debian source"), "creation reopened");
         assert(document.querySelector(".creation-resources").textContent.includes("10.0 GiB") && document.querySelector(".creation-resources").textContent.includes("vmbr0"), "Missing storage/bridge"); layout();
-        failResources = true; button("Refresh creation resources"); await wait(() => document.querySelector(".creation-resources [role=alert]"), "resource permission failure");
+        failResources = true; document.querySelector('[aria-label="Refresh creation resources"]').click(); await wait(() => document.querySelector(".creation-resources [role=alert]"), "resource permission failure");
         assert(!document.querySelector(".creation-resources").textContent.includes("Debian source"), "Permission error retained unlabelled resources");
-        failResources = false; deferResources = true; button("Refresh creation resources"); await wait(() => releaseResources, "pending resource refresh");
+        failResources = false; deferResources = true; document.querySelector('[aria-label="Refresh creation resources"]').click(); await wait(() => releaseResources, "pending resource refresh");
         button("Close resources"); await wait(() => !document.querySelector(".creation-resources"), "resources closed before late reply"); releaseResources(); await pause();
         assert(!document.querySelector(".creation-resources") && confirmations === 0, "Late resources restored a closed panel or submitted mutation");
         deferResources = false; button("Create environment");
