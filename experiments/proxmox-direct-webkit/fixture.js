@@ -693,6 +693,8 @@
         await wait(() => document.querySelectorAll(".direct-machines article").length === 2, "filters cleared");
         button("Library"); await wait(() => !document.querySelector(".library-page").hidden, "Library section");
         assert(document.querySelector(".direct-templates").textContent.includes("Other template"), "Library lost a node's template");
+        for (const card of document.querySelectorAll(".template-card")) { const icon = card.querySelector(".machine-symbol").getBoundingClientRect(), text = card.querySelector(".machine-row-text").getBoundingClientRect(), box = card.getBoundingClientRect();
+          assert(icon.right <= text.left && text.left - box.left >= 40 && icon.left - box.left >= 12, "Template row lost its icon column or inset"); }
         layout(); await capture("library"); button("Machines"); await pause();
         layout(); await capture("inventory-groups");
         assert(confirmations === 0, "Inventory grouping caused provider action");

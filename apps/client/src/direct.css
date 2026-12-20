@@ -525,7 +525,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .direct-actions .activity-section-title .chip { border: 0; background: none; padding: 0; font-size: 13px; color: var(--muted); }
 .direct-actions .activity-section-title .chip::before { display: none; }
 .direct-app .activity-toolbar button.icon, .direct-app .list-heading.with-action button.icon { border-color: transparent; background: transparent; color: var(--accent); }
-.direct-app .machine-row { display: block; padding: 0; }
+.direct-app .machine-row:not(.template-card) { display: block; padding: 0; }
 .direct-app .direct-filters { display: flex; flex-direction: column; gap: 8px; }
 .direct-app .direct-filters > div { width: 100%; }
 /* Form actions: the main button of a form spans its width, label centred. */
@@ -560,3 +560,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .direct-app .direct-workspace .main > .content { padding-top: max(12px, env(safe-area-inset-top)); }
 }
 .detail-nav { background: transparent; -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+/* Templates read as list rows: a plain glyph, then name and meta. */
+.direct-app .template-card { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 14px; padding: 14px 16px; }
+.direct-app .template-card .machine-symbol { width: 24px; height: 24px; min-width: 0; padding: 0; border: 0; background: none; color: var(--muted); }
