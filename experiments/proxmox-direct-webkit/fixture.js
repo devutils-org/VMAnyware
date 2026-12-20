@@ -1167,6 +1167,13 @@
         await wait(() => document.querySelector(".direct-operation")?.textContent.includes("succeeded"), "automatic task completion");
         assert(confirmations === 1 && taskReads >= 2, "Incorrect submit/poll counts");
         await wait(() => refreshes >= 1, "machines refreshed after the action ended");
+        // The global pull-to-refresh re-reads the machines and the action history.
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const beforePull = refreshes, pending = [];
+        window.dispatchEvent(new CustomEvent("vmanyware-refresh", { detail: { pending } }));
+        assert(pending.length === 2, "Pull-to-refresh did not reach the machines and the history");
+        await Promise.allSettled(pending);
+        assert(refreshes > beforePull, "Pull-to-refresh did not read the machines");
         layout();
         const history = [...document.querySelectorAll(".direct-actions details")].find(element => element.querySelector("summary")?.textContent === "History settings"); history.open = true;
         const checkbox = history.querySelector('input[type="checkbox"]'); checkbox.click(); await pause();

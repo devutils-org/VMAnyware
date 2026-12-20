@@ -8,6 +8,7 @@ import { Sessions } from "./Sessions";
 import { LocalDefinitions } from "./LocalDefinitions";
 import { BrandMark } from "./BrandMark";
 import { Icon } from "./icons";
+import { PULL_THRESHOLD, usePullToRefresh } from "./pullRefresh";
 
 type View = "machines" | "sessions" | "keys" | "definitions";
 
@@ -91,11 +92,17 @@ export function DirectApp({ native }: { native: boolean }) {
     window.visualViewport?.addEventListener("resize", resetWindow);
     return () => { window.clearTimeout(timer); root.removeEventListener("scroll", resetShell); window.removeEventListener("scroll", resetWindow); document.removeEventListener("focusout", afterBlur); window.visualViewport?.removeEventListener("resize", resetWindow); };
   }, []);
+  const { pull, refreshing } = usePullToRefresh(compact && !fullWindow);
+  const pullShown = refreshing ? PULL_THRESHOLD : pull;
   return <DirectSshContext.Provider value={target => {
     if (currentView.current !== "machines") return;
     setSshDraft(previous => ({ target, revision: (previous?.revision ?? 0) + 1 }));
     setView("sessions");
   }}><div ref={shell} className={`direct-app direct-workspace${fullWindow ? " app focus-mode" : ""}${nativeTabs ? " native-tabs" : ""}`}>
+    {pullShown > 0 && <div className={`pull-refresh${refreshing ? " refreshing" : ""}`} role="status" aria-label={refreshing ? "Refreshing" : "Pull to refresh"}
+      style={{ transform: `translate(-50%, ${pullShown}px)`, opacity: Math.min(1, pullShown / PULL_THRESHOLD) }}>
+      <span style={refreshing ? undefined : { transform: `rotate(${(pullShown / PULL_THRESHOLD) * 300}deg)` }}><Icon name="refresh" size={20} /></span>
+    </div>}
     {!fullWindow && <nav className="direct-navigation" aria-label="Application">
       <div className="navigation-brand"><BrandMark size={48} /><div>VMAnyware<span>Your personal cloud</span></div></div>
       <p className="navigation-label">Workspace</p>

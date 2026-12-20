@@ -2,6 +2,7 @@ import { ServerSummary, type NodeCapacity } from "./ServerSummary";
 import type { Recreation } from "./CreationPlan";
 import { DirectEnvironments } from "./DirectEnvironments";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRefreshListener } from "./pullRefresh";
 import { invoke } from "@tauri-apps/api/core";
 import { BrandMark } from "./BrandMark";
 import { Icon } from "./icons";
@@ -110,6 +111,21 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
     finally { if (epoch.current === current) setBusy(false); }
   }
 
+  // Proxmox's cluster resource list lags the real power state by up to about ten
+  // seconds, so a read right after an action can still show the old state: read
+  // again a little later.
+  const followUps = useRef<number[]>([]);
+  const clearFollowUps = () => { followUps.current.forEach(timer => window.clearTimeout(timer)); followUps.current = []; };
+  useEffect(() => clearFollowUps, []);
+  function refreshAfterAction() {
+    clearFollowUps();
+    void refresh();
+    followUps.current = [4000, 11000, 20000].map(delay => window.setTimeout(() => void refreshRef.current(), delay));
+  }
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useRefreshListener(() => inventory ? refresh() : undefined);
+
   // A refresh asked for while another read runs happens once that read ends.
   const refreshLater = useRef(false);
   useEffect(() => {
@@ -132,6 +148,7 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
   }
 
   function disconnect() {
+    clearFollowUps();
     setShowCreationResources(false); setRecreation(null);
     epoch.current++;
     const id = connection.current;
@@ -237,7 +254,7 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
       </div></section>
       {snapshotTarget && <DirectSnapshots key={`${inventory.connectionId}.${snapshotTarget.node}.${snapshotTarget.type}.${snapshotTarget.vmid}`} connectionId={inventory.connectionId} target={snapshotTarget} onClose={() => setSnapshotTarget(null)} onCreate={setDirectActionRequest} disabled={busy || powerRequest !== null} revision={snapshotRevision} />}
       <div className="workspace-records"><DirectEnvironments native={native} connectionId={inventory.connectionId} endpoint={inventory.endpoint} onRecreate={value => { setRecreation(value); setShowCreationResources(true); }} />
-      <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} request={powerRequest} onClose={() => setDirectActionRequest(null)} onSettled={() => { void refresh(); setSnapshotRevision(value => value + 1); }} /></div>
+      <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} request={powerRequest} onClose={() => setDirectActionRequest(null)} onSettled={() => { refreshAfterAction(); setSnapshotRevision(value => value + 1); }} /></div>
     </main>
   </div></div>;
 }

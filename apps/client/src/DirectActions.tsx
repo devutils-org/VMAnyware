@@ -6,6 +6,7 @@ import { CreationCompletion, type ProvisioningEvidence } from "./CreationComplet
 import type { PackageStage } from "./CreationPackages";
 import type { FirstStartStage } from "./CreationFirstStart";
 import { CreationCloudInit, type CloudInitStage } from "./CreationCloudInit";
+import { useRefreshListener } from "./pullRefresh";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CreationCpuMemory, type ResourceStage } from "./CreationCpuMemory";
 import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
@@ -56,6 +57,7 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
   function update(operation: Operation) {
     setOperations(previous => [operation, ...previous.filter(item => item.id !== operation.id)].sort((a, b) => b.createdAt - a.createdAt));
   }
+  useRefreshListener(() => loadHistory());
   async function loadHistory() {
     const current = epoch.current;
     try {

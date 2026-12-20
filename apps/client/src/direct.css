@@ -389,3 +389,10 @@
 /* An app, not a page: no double-tap zoom or text-size inflation. */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .direct-app, .direct-app button { touch-action: manipulation; }
+
+/* Pull-to-refresh: a glass disc that follows the finger, then spins while reading. */
+.pull-refresh { position: fixed; z-index: 40; left: 50%; top: calc(env(safe-area-inset-top) - 36px); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--accent, #a9abff); background: color-mix(in srgb, var(--surface, #15171f) 70%, transparent); border: 1px solid var(--line-strong, #ffffff24); backdrop-filter: blur(18px) saturate(180%); box-shadow: 0 8px 24px -8px #000000b3; pointer-events: none; }
+.pull-refresh span { display: grid; }
+.pull-refresh.refreshing span { animation: pull-refresh-spin .8s linear infinite; }
+@keyframes pull-refresh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pull-refresh.refreshing span { animation-duration: 2.4s; } }
