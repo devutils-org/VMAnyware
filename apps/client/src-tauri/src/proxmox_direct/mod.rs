@@ -233,7 +233,10 @@ impl Provider {
                 )
             }
             status if !status.is_success() => {
-                return Err("Proxmox could not complete the request. Try refreshing later.".into())
+                return Err(format!(
+                    "Proxmox could not complete the request (HTTP {}). Try refreshing later.",
+                    status.as_u16()
+                ))
             }
             _ => {}
         }

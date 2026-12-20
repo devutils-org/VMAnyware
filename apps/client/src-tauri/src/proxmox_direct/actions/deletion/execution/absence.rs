@@ -38,8 +38,10 @@ impl Provider {
             let mut observed=BTreeSet::new();
             for storage in storages {
                 self.deletion_storage_visibility(storage).await?;
-                // No VMID filter: changed owners must not hide a reviewed volume.
-                let entries:Vec<Entry>=self.get(&["nodes",&target.node,"storage",storage,"content"],&[("content","images,iso")]).await?;
+                // No VMID or content filter: changed owners must not hide a reviewed
+                // volume. Proxmox accepts a single content type per request, so the
+                // whole storage is read and checked as one inventory.
+                let entries:Vec<Entry>=self.get(&["nodes",&target.node,"storage",storage,"content"],&[]).await?;
                 if entries.len()>4096{return Err("Complete deletion inventory exceeds its read bound.".into());}
                 for entry in entries {if volume_id(&entry.volid)!=Some(storage)||!observed.insert(entry.volid){return Err(INVALID.into());}}
                 self.deletion_storage_visibility(storage).await?;

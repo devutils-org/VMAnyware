@@ -704,10 +704,8 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                     };
                     serde_json::json!({"data":{format!("/storage/{storage}"):if state.denied_visibility {serde_json::json!({})}else{serde_json::json!({"Datastore.Allocate":0})}}})
                 } else if deletion_active
-                    && (path
-                        == "/api2/json/nodes/pve/storage/local-lvm/content?content=images%2Ciso"
-                        || path
-                            == "/api2/json/nodes/pve/storage/local/content?content=images%2Ciso")
+                    && (path == "/api2/json/nodes/pve/storage/local-lvm/content"
+                        || path == "/api2/json/nodes/pve/storage/local/content")
                 {
                     let state = deletion_state.lock().unwrap();
                     let mut rows: Vec<_> = if path.contains("/storage/local/") {
