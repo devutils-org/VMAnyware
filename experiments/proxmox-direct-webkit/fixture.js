@@ -695,6 +695,10 @@
         await wait(() => document.querySelectorAll(".direct-machines article").length === 2, "filters cleared");
         button("Library"); await wait(() => !document.querySelector(".library-page").hidden, "Library section");
         assert(document.querySelector(".direct-templates").textContent.includes("Other template"), "Library lost a node's template");
+        { const tops = {};
+          for (const name of ["Machines", "Terminal", "Library", "Activity", "Settings"]) { button(name); await pause(); const title = [...document.querySelectorAll("h1")].find(h => h.getClientRects().length && h.textContent.trim() === name); tops[name] = title && Math.round(title.getBoundingClientRect().top); }
+          assert(new Set(Object.values(tops)).size === 1, `Large titles start at different heights: ${JSON.stringify(tops)}`);
+          button("Library"); await pause(); }
         for (const card of document.querySelectorAll(".template-card")) { const icon = card.querySelector(".machine-symbol").getBoundingClientRect(), text = card.querySelector(".machine-row-text").getBoundingClientRect(), box = card.getBoundingClientRect();
           assert(icon.right <= text.left && text.left - box.left >= 40 && icon.left - box.left >= 12, "Template row lost its icon column or inset"); }
         layout(); await capture("library"); button("Machines"); await pause();
@@ -816,7 +820,7 @@
 
             assert(actionRecord.creation.instanceId==="d".repeat(32)&&actionRecord.phase==="review"&&confirmations===0&&!actionRecord.firstStart&&!actionRecord.provisioned&&retainedRows[0].deletionAttempt.phase==="deleted","Recreation reused old instance/evidence or sent clone implicitly");layout();
           }
-          await wait(()=>document.querySelector(".direct-actions .deletions")?.textContent.includes("deleted"),"deletion listed in Activity");
+          await wait(()=>document.querySelector(".direct-actions .deletions")?.textContent.includes("Deleted"),"deletion listed in Activity");
           button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline retired environment");await wait(()=>own()?.textContent.includes("Instance deleted and retired"),"retirement retained offline");assert([...own().querySelectorAll("button")].every(b=>b.disabled)&&deletionDispatches===1,"Offline retirement enabled remote actions");layout();
           window.webkit.messageHandlers.result.postMessage({ok:true,message:`${recreationScenario?"Recreation lineage":"Deletion execution"} ${deletionLost?"lost":"normal"} React/WebKit ${innerWidth}px: exact consent, single pending dispatch, lifecycle polling, task attachment, independent proof and offline retained definition pass.`});return;
         }

@@ -565,3 +565,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .direct-app .template-card .machine-symbol { width: 24px; height: 24px; min-width: 0; padding: 0; border: 0; background: none; color: var(--muted); }
 /* The connect screen shows the bare mark, like the sidebar: no tile behind it. */
 .connect-brand .brand-mark { width: 44px; height: 44px; flex: none; background: none; border: 0; border-radius: 0; }
+
+/* One large-title start for every tab on the phone: the offset Library, Activity and Settings already had. */
+@media (max-width: 760px) {
+  .direct-app { --page-top: calc(max(20px, env(safe-area-inset-top)) + max(8px, env(safe-area-inset-top))); }
+  .direct-app .direct-workspace-view > .content, .direct-app .direct-ssh.content { padding-top: 0; }
+  .direct-app .direct-workspace-view > .content > .page-heading, .direct-app .direct-ssh > .page-heading { padding-top: var(--page-top); }
+  .direct-app .direct-workspace .topbar { padding-top: calc(var(--page-top) - 2px); }
+}
+@media (min-width: 761px) { .direct-app .direct-workspace .topbar { padding-top: 34px; } }
