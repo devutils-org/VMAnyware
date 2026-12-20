@@ -674,6 +674,10 @@
         const templates = () => document.querySelectorAll(".direct-templates article");
         assert(templates().length === 2 && document.querySelectorAll(".direct-machines article").length === 2, "VMs and templates mixed");
         assert([...templates()].every(card => !card.querySelector("button")), "Template exposes VM power controls");
+        { const search = document.getElementById("machine-search").getBoundingClientRect(), nodes = document.getElementById("machine-node").getBoundingClientRect(), style = getComputedStyle(document.getElementById("machine-node"));
+          assert(Math.abs(search.right - nodes.right) < 1 || Math.abs(search.top - nodes.top) < 1, `Machine filters misaligned: ${JSON.stringify({ search: search.right, nodes: nodes.right, width: style.width, margin: style.marginRight, parent: getComputedStyle(document.getElementById("machine-node").parentElement).width })}`); }
+        const chevrons = [...document.querySelectorAll(".direct-machines .row-chevron")].map(chevron => chevron.getBoundingClientRect().right);
+        assert(chevrons.every(right => Math.abs(right - chevrons[0]) < 1), "Machine row chevrons are not aligned");
         await openMachine(0); let actions = document.querySelector(".detail-actions").textContent;
         assert(actions.includes("Shut down") && !actions.includes("Start"), "Running VM offers Start");
         layout(); await capture("machine-detail"); button("Machines"); await wait(() => document.querySelector(".direct-machines"), "back to list");
@@ -819,7 +823,7 @@
           reviewButton().click();await wait(()=>panel().querySelector("[role=alert]"),"failed deletion review");assert(!own().querySelector(".deletion-review")&&own().textContent.includes("192.0.2.41"),"Failed deletion review retained old scope or erased original proof");
           reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"renewed read-only scope");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline deletion review");await wait(()=>[...(own()?.querySelectorAll("button")??[])].some(b=>b.textContent==="Continue deletion"),"retained deletion review offline");await dialogFor("Continue deletion",own());assert(own().querySelector("dialog[open] .deletion-review"),"Offline review lost its saved scope");assert([...own().querySelectorAll("button")].filter(button=>!["Continue deletion","Close"].includes(button.textContent||button.getAttribute("aria-label"))).every(button=>button.disabled)&&deletionReviews===3&&confirmations===0&&firstStartPosts===0,"Offline/read-only deletion review enabled mutation");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Deletion review React/WebKit ${innerWidth}px: exact retained target, candidate/preserved effects, no destructive action, failed-review invalidation and historical offline retention pass.`});return;
         }
-        [...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("Proxmox power: running"),"owned observation");[...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("does not match the retained identity"),"reused VMID observation");assert(!own().textContent.includes("Proxmox power: running"),"Identity mismatch retained old observed power");[...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("Observation unavailable"),"failed observation");assert(own().textContent.includes("192.0.2.41"),"Failed read erased historical evidence");
+        [...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("Proxmox power: running"),"owned observation");await capture("environments");[...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("does not match the retained identity"),"reused VMID observation");assert(!own().textContent.includes("Proxmox power: running"),"Identity mismatch retained old observed power");[...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("Observation unavailable"),"failed observation");assert(own().textContent.includes("192.0.2.41"),"Failed read erased historical evidence");
         [...own().querySelectorAll("button")].find(button=>button.textContent==="Open terminal").click();await wait(()=>document.getElementById("direct-ssh-host")?.value==="192.0.2.55","fresh retained SSH handoff");await wait(()=>document.querySelector(".trust-card"),"retained SSH trust boundary");assert([...document.querySelectorAll("button")].find(button=>button.textContent==="Trust this key").disabled&&guestSshPreparations===1,"Retained SSH skipped trust or used stale address");button("Machines");await pause();
         [...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>releaseEnvironmentRead,"deferred environment read");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline retained registry after disconnect");await wait(()=>panel()?.querySelectorAll("article").length===2,"retained rows offline again");releaseEnvironmentRead();await pause();assert(!own().textContent.includes("Proxmox power: running")&&[...own().querySelectorAll("button")].every(button=>button.disabled),"Late read crossed disconnected scope");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Retained environments React/WebKit ${innerWidth}px: offline definition/proof, server scope, history-clear survival, identity mismatch/unavailable invalidation, fresh SSH trust boundary and stale disconnected reply pass.`});return;
       }
@@ -1080,6 +1084,7 @@
       }
       await openMachine(0); button("Snapshots");
       await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("before-work"), "scoped snapshot list");
+      await capture("snapshots");
       assert(document.querySelector(".direct-snapshots").textContent.includes("may be incomplete"), "Incomplete snapshot state hidden");
       assert(![...document.querySelectorAll(".direct-snapshots button")].some(button => button.textContent === "Review restoration"), "Incomplete snapshot offers restoration");
       layout(); failSnapshots = true; button("Refresh snapshots");
@@ -1210,6 +1215,11 @@
         await wait(() => document.querySelector(".direct-operation")?.textContent.includes("acknowledged"), "manual acknowledgement");
         assert(confirmations === 1, "Acknowledging an outcome resubmitted the action");
         assert(document.querySelector(".direct-operation").textContent.includes("remains unknown"), "Acknowledgement falsely claimed success");
+        button("Activity"); await pause(); layout(); await capture("activity");
+        const summaries = [...document.querySelectorAll(".direct-actions summary")].filter(summary => summary.getClientRects().length);
+        summaries[0]?.click(); await pause(); await capture("activity-open");
+        { const toolbar = document.querySelector(".activity-toolbar"), text = toolbar.querySelector("p").getBoundingClientRect(), icon = toolbar.querySelector("button").getBoundingClientRect();
+          assert(Math.abs((text.top + text.bottom) / 2 - (icon.top + icon.bottom) / 2) < 3, "Activity refresh is off its row centre"); }
         button("Disconnect"); await wait(() => document.getElementById("pve-url"), "disconnected");
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Direct actions React/WebKit ${innerWidth}px: review/cancel, single submission, simulated background/foreground polling, history clear, explicit unknown-outcome acknowledgement and layout pass.` });
         return;

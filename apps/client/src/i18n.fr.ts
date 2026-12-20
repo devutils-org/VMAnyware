@@ -51,6 +51,8 @@ export const FR: Record<string, string> = {
   "Disconnect": "Se déconnecter",
   "Not connected.": "Non connecté.",
   "Connect to Proxmox": "Se connecter à Proxmox",
+  "Connecting…": "Connexion…",
+  "Connect": "Se connecter",
 
   // Terminal
   "New connection": "Nouvelle connexion",

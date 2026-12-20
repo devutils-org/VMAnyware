@@ -84,9 +84,12 @@
 .direct-app :where(button, input, textarea, select, a, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .direct-app label.check { min-height: 44px; align-items: center; font-size: 13px; }
 .direct-app input[type="checkbox"] { width: 18px; height: 18px; }
-.direct-app summary { min-height: 44px; display: flex; align-items: center; gap: 12px; cursor: pointer; font-size: 13px; }
-.direct-app summary::after { content: "+"; margin-left: auto; color: var(--muted); font-size: 18px; }
-.direct-app details[open] > summary::after { content: "−"; }
+/* One disclosure indicator everywhere: a chevron pinned right and centred, turning on open. */
+.direct-app summary { position: relative; min-height: 44px; display: flex; align-items: center; gap: 12px; padding-right: calc(var(--disclosure-right, 4px) + 24px); cursor: pointer; font-size: 13px; list-style: none; }
+.direct-app summary::-webkit-details-marker { display: none; }
+.direct-app summary::after { content: ""; position: absolute; right: calc(var(--disclosure-right, 4px) + 4px); top: 50%; width: 8px; height: 8px; margin: 0; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-75%) rotate(45deg); transition: transform .2s ease; }
+.direct-app details[open] > summary::after { content: ""; transform: translateY(-25%) rotate(-135deg); }
+@media (prefers-reduced-motion: reduce) { .direct-app summary::after { transition: none; } }
 .direct-app .panel { background: var(--surface); box-shadow: none; }
 .direct-app .panel-header { padding: 18px 22px; }
 .direct-app .panel-header h2 { font: 550 15px/1.4 var(--sans); text-transform: none; letter-spacing: -.02em; color: var(--fg); }
@@ -378,7 +381,7 @@
 .direct-actions .activity-section.attention .activity-section-title { color: #e8c27a; }
 .direct-actions .activity-section.running .activity-section-title { color: var(--accent); }
 .direct-actions .direct-operation.compact { padding: 0; }
-.direct-actions .direct-operation.compact > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 12px 14px; cursor: pointer; list-style: none; }
+.direct-actions .direct-operation.compact > summary { --disclosure-right: 14px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 12px calc(14px + 24px) 12px 14px; cursor: pointer; list-style: none; }
 .direct-actions .direct-operation.compact > summary::-webkit-details-marker { display: none; }
 .direct-actions .direct-operation.compact[open] > summary { border-bottom: 1px solid var(--line); }
 .direct-actions .direct-operation.compact > :not(summary) { margin-inline: 14px; }
@@ -511,3 +514,30 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .definition-editor textarea { min-height: 50vh; }
 .activity-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .activity-toolbar p { margin: 0; color: var(--muted); font-size: 14px; }
+
+/* Controls pass (2026-12-20): one icon-button shape, aligned row accessories. */
+.direct-app button.icon { border-radius: 50%; justify-content: center; }
+.direct-app .direct-filters select { width: 100%; }
+.direct-app .row-button { grid-template-columns: 12px minmax(0, 1fr) 20px; white-space: normal; justify-content: stretch; padding-right: 14px; }
+.machine-row-text strong, .machine-row-text > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-chevron { justify-content: flex-end; width: 20px; }
+.direct-actions .activity-section-title { gap: 8px; margin: 0 0 8px; padding-inline: 4px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; text-transform: none; color: var(--fg); }
+.direct-actions .activity-section-title .chip { border: 0; background: none; padding: 0; font-size: 13px; color: var(--muted); }
+.direct-actions .activity-section-title .chip::before { display: none; }
+.direct-app .activity-toolbar button.icon, .direct-app .list-heading.with-action button.icon { border-color: transparent; background: transparent; color: var(--accent); }
+.direct-app .machine-row { display: block; padding: 0; }
+.direct-app .direct-filters { display: flex; flex-direction: column; gap: 8px; }
+.direct-app .direct-filters > div { width: 100%; }
+/* Form actions: the main button of a form spans its width, label centred. */
+.direct-app .connect-card > button[type="submit"] { justify-content: center; }
+.direct-app .inline-form input[type="number"] { -moz-appearance: textfield; }
+.direct-app .inline-form input[type="number"]::-webkit-inner-spin-button, .direct-app .inline-form input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.keys-page .identity-unlock button[type="submit"], .keys-page .identity-create button { width: 100%; justify-content: center; }
+@media (max-width: 760px) {
+  .direct-app .inline-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+  .direct-app .inline-form .field.grow { grid-column: 1 / -1; }
+  .direct-app .inline-form > button { grid-column: 1 / -1; width: 100%; margin: 0; justify-content: center; min-height: 48px; }
+}
+/* Trailing icon actions sit on their row's centre line, glyph on the content edge. */
+.direct-app .activity-toolbar > button.icon, .direct-app .list-heading.with-action > button.icon { margin: 0 -12px 0 0; }
+.direct-actions .activity-section-title { padding-inline: 0; }

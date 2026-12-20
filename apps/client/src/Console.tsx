@@ -122,7 +122,7 @@ export function Console({ native, target, onSession, onOpenKeychain, idPrefix = 
       <div className="field grow"><label htmlFor={`${idPrefix}-host`}>{t("Address")}</label><input id={`${idPrefix}-host`} required value={host} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => { reset(); setHost(event.target.value.trim()); }} placeholder="10.10.10.205" /></div>
       <div className="field port"><label htmlFor={`${idPrefix}-port`}>{t("Port")}</label><input id={`${idPrefix}-port`} type="number" min={1} max={65535} value={port} onChange={event => { reset(); setPort(event.target.value); }} /></div>
       <div className="field user"><label htmlFor={`${idPrefix}-user`}>{t("User")}</label><input id={`${idPrefix}-user`} required pattern="[a-zA-Z0-9_.\-]+" value={username} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => { reset(); setUsername(event.target.value.trim()); }} /></div>
-      <button type="submit" disabled={!native || busy || !host}>{step === "address" ? "Connect" : t("Check again")}</button>
+      <button type="submit" disabled={!native || busy || !host}>{step === "address" ? t("Connect") : t("Check again")}</button>
     </form>
     {!native && <p className="hint">{t("Open the native application to connect.")}</p>}
     {target && !target.host && <p className="hint">{t("No address was recorded for this machine yet. Enter the guest address.")}</p>}

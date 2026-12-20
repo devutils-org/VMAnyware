@@ -215,7 +215,7 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
         <label className="check"><input type="checkbox" checked={forgetConfirmed} onChange={event => setForgetConfirmed(event.target.checked)} disabled={busy} />{t("Remove the saved token for these settings")}</label>
         <button type="button" className="danger" disabled={!forgetConfirmed || busy} onClick={() => void forgetToken()}>{t("Forget saved token")}</button>
       </details>}
-      <button type="submit" disabled={!native || busy}>{busy ? "Connecting…" : t("Connect to Proxmox")}<Icon name="chevron" /></button>
+      <button type="submit" disabled={!native || busy}>{busy ? t("Connecting…") : t("Connect to Proxmox")}</button>
       {error && <div role="alert" className="banner connection-error"><p className="error">{error}</p>
         {error.includes("Cannot securely reach Proxmox") && <><strong>{t("Check these connection details")}</strong><ul><li>{t("Use the server's HTTPS address, including port 8006.")}</li><li>{t("Connect to your home network or enable your VPN. With Tailscale, accept the server's subnet routes.")}</li><li>{t("For a private Proxmox certificate, add its public CA under Private certificate authority above.")}</li></ul></>}
       </div>}
