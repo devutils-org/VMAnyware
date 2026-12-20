@@ -279,6 +279,33 @@ progress kept on the device. WebKit credentials scenario covers opening, value
 substitution, character stripping, progress and closing. Not yet followed by a
 beta tester.
 
+Setup guide field test, 2026-12-20, home Proxmox reset to zero for VMAnyware
+(owner-approved; VM 100 untouched): steps 1-9 passed from the iPhone guide.
+Template 9000 built with libguestfs installed by the guide; user, token, six
+roles and grants created from nothing; effective rights checked; CA SANs include
+192.168.1.36; app connected; VM 9001 created (10.10.10.182); host key matched
+qm guest exec; whoami debian, cloud-init done, git 2.47.3. Snapshot and deletion
+with the guide's grants still to run, then cleanup (token before user).
+
+Backlog from that test, to do after it ends (owner asked to wait):
+- Guide: show the values used above each command; validate the machine range
+  (template outside it, cap its size, list existing VMs in it first); add a
+  "Remove access" step (token before user: deleting the user first leaves token
+  ACLs that revive when the same token is recreated); say plainly which row of
+  the token table is the secret; explain device key vs host key before the first
+  terminal.
+- Button layout pass (impeccable): full-width, aligned action buttons.
+  Settings SSH section: "Unlock with saved passphrase" offset and narrower,
+  "Save passphrase" short next to a full-width button, Copy overlapping the
+  public key, cramped sections, unlabeled device fingerprint. Host trust:
+  fingerprint squeezed beside the algorithm, Trust/Cancel not full width,
+  "Check again" stays primary. Snapshot review: Cancel and the confirm button
+  stacked and misaligned. Terminal: Copy/Paste half under the tab bar,
+  Disconnect unreachable.
+- Creation flow (impeccable): replace the growing single page with a stepped
+  sheet (one step per screen, Back/Next, progress, summary before clone,
+  provisioning on its own screen).
+
 Next task: translate the creation, provisioning and deletion flows and shorten
 their copy, then a French device check.
 
