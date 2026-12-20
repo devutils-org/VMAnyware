@@ -337,7 +337,7 @@
     if (command === "refresh_proxmox") {
       assert(args.connectionId === 7, "Refresh lost connection binding");
       assert(!("tokenSecret" in args), "Refresh re-exposed token secret");
-      if (actionsScenario || snapshotScenario || restoreScenario) return inventory;
+      if (actionsScenario || snapshotScenario || restoreScenario) { refreshes++; return inventory; }
       if (++refreshes === 1) throw "Fixture network unavailable";
       return new Promise(resolve => { release = () => resolve(inventory); });
     }
@@ -1166,11 +1166,17 @@
         setVisibility("visible");
         await wait(() => document.querySelector(".direct-operation")?.textContent.includes("succeeded"), "automatic task completion");
         assert(confirmations === 1 && taskReads >= 2, "Incorrect submit/poll counts");
+        await wait(() => refreshes >= 1, "machines refreshed after the action ended");
         layout();
         const history = [...document.querySelectorAll(".direct-actions details")].find(element => element.querySelector("summary")?.textContent === "History settings"); history.open = true;
         const checkbox = history.querySelector('input[type="checkbox"]'); checkbox.click(); await pause();
         const completed = { ...actionRecord };
         button("Clear completed history"); await wait(() => !document.querySelector(".direct-operation"), "history cleared");
+        // An action that ends while only the history reload sees it still refreshes the machines.
+        actionRecord = { ...completed, id: "late-fixture", phase: "running", createdAt: Math.floor(Date.now() / 1000) };
+        button("Refresh history"); await wait(() => document.querySelector(".direct-operation")?.textContent.includes("running"), "late action listed");
+        const beforeLate = refreshes; actionRecord = { ...actionRecord, phase: "succeeded" };
+        button("Refresh history"); await wait(() => refreshes > beforeLate, "machines refreshed after a history reload saw the end");
         actionRecord = { ...completed, id: "uncertain-fixture", phase: "uncertain", upid: null, note: "Original outcome is unknown." };
         button("Refresh history"); await wait(() => document.querySelector(".direct-operation")?.textContent.includes("uncertain"), "unknown outcome restored");
         const unknown = [...document.querySelectorAll(".direct-actions details")].find(element => element.querySelector("summary")?.textContent === "Finish tracking after manual review"); unknown.open = true;

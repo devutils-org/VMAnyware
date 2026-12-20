@@ -110,8 +110,17 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
     finally { if (epoch.current === current) setBusy(false); }
   }
 
+  // A refresh asked for while another read runs happens once that read ends.
+  const refreshLater = useRef(false);
+  useEffect(() => {
+    if (busy || !refreshLater.current) return;
+    refreshLater.current = false;
+    void refresh();
+  }, [busy]);
+
   async function refresh() {
-    if (!inventory || busy) return;
+    if (!inventory) return;
+    if (busy) { refreshLater.current = true; return; }
     const current = ++epoch.current;
     setBusy(true); setError("");
     try {

@@ -37,6 +37,22 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
   const dialog = useRef<HTMLDialogElement>(null), epoch = useRef(0), busy = useRef(false);
   const callbacks = useRef({ onClose, onSettled }); callbacks.current = { onClose, onSettled };
 
+  // Any action that reaches its end, whichever read noticed it (confirmation,
+  // polling, history reload, acknowledgement), refreshes the machines once.
+  const mountedAt = useRef(Date.now() / 1000);
+  const phases = useRef<Map<string, Operation["phase"]> | null>(null);
+  useEffect(() => {
+    const previous = phases.current;
+    phases.current = new Map(operations.map(operation => [operation.id, operation.phase]));
+    if (!previous) return;
+    const ended = operations.some(operation => {
+      if (!terminal(operation)) return false;
+      const before = previous.get(operation.id);
+      return before === undefined ? operation.createdAt >= mountedAt.current : !terminal({ ...operation, phase: before });
+    });
+    if (ended) callbacks.current.onSettled();
+  }, [operations]);
+
   function update(operation: Operation) {
     setOperations(previous => [operation, ...previous.filter(item => item.id !== operation.id)].sort((a, b) => b.createdAt - a.createdAt));
   }
@@ -87,7 +103,6 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
       const next = await invoke<Operation>("read_proxmox_action", { connectionId, operationId: operation.id });
       if (epoch.current !== current) return;
       update(next); setError("");
-      if (!terminal(operation) && terminal(next)) callbacks.current.onSettled();
     } catch (reason) { if (epoch.current === current) setError(String(reason)); }
     finally {
       pendingReads.current.delete(key);
@@ -142,7 +157,7 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
     busy.current = true; setWorking(true); setError("");
     try {
       const next = await invoke<Operation>("acknowledge_proxmox_action", { connectionId, operationId: operation.id, confirmed: true });
-      if (epoch.current === current) { update(next); callbacks.current.onSettled(); }
+      if (epoch.current === current) update(next);
     } catch (reason) { if (epoch.current === current) setError(String(reason)); }
     finally { if (epoch.current === current) { busy.current = false; setWorking(false); } }
   }
