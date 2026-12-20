@@ -284,8 +284,12 @@ Setup guide field test, 2026-12-20, home Proxmox reset to zero for VMAnyware
 Template 9000 built with libguestfs installed by the guide; user, token, six
 roles and grants created from nothing; effective rights checked; CA SANs include
 192.168.1.36; app connected; VM 9001 created (10.10.10.182); host key matched
-qm guest exec; whoami debian, cloud-init done, git 2.47.3. Snapshot and deletion
-with the guide's grants still to run, then cleanup (token before user).
+qm guest exec; whoami debian, cloud-init done, git 2.47.3. Snapshot
+vma-beta-snap created with the guide's grants. VM 9001 was gone before cleanup
+(owner-side deletion; the app's deletion checks were not observed by the agent).
+Cleanup: template destroyed, token removed then user deleted (token removal
+alone leaves orphan token ACLs; the user deletion right after cleared them),
+roles and image files removed; user.cfg grep clean; qm list shows only VM 100.
 
 Backlog from that test, to do after it ends (owner asked to wait):
 - Guide: show the values used above each command; validate the machine range
