@@ -505,6 +505,8 @@
     try {
       await wait(() => document.getElementById("pve-url"), "connection form");
       layout();
+      { const mark = getComputedStyle(document.querySelector(".connect-brand .brand-mark"));
+        assert(mark.borderTopWidth === "0px" && mark.backgroundImage === "none", "Connect logo sits in a tile"); }
       await capture("connection");
       if(environmentsScenario){await wait(()=>document.querySelector(".direct-environments")?.textContent.includes("kernel-lab"),"offline retained environment");const rows=document.querySelectorAll(".direct-environments article");assert(rows.length===2&&[...rows[0].querySelectorAll("button")].every(button=>button.disabled)&&connections===0,"Offline registry required provider or allowed remote action");rows[0].querySelector("details").open=true;assert(rows[0].textContent.includes("192.0.2.41")&&rows[0].textContent.includes("apiVersion: vmanyware.dev/v1"),"Offline registry lost definition/proof");layout();}
       button("Terminal"); await wait(() => document.getElementById("direct-ssh-host"), "standalone SSH form");
