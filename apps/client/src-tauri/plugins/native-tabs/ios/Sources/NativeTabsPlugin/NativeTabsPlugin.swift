@@ -139,7 +139,9 @@ class NativeTabsPlugin: Plugin, UITabBarDelegate {
   }
 }
 
+// Public so release builds keep the C symbol global: an internal function is made
+// local by whole-module optimization and the app then fails to link.
 @_cdecl("init_plugin_native_tabs")
-func initPlugin() -> Plugin {
+public func initPlugin() -> Plugin {
   return NativeTabsPlugin()
 }

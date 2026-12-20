@@ -267,13 +267,17 @@ that fails on the old code):
 Also added: pull-to-refresh on the phone (machines and activity); ideas for the
 future of VMAnyware kept in `docs/future.md` (not planned).
 
-Uncommitted, awaiting the user's on-device verdict: the native tab bar rebuilt as a
-bare UITabBar over the web view, as in the owner's TrickTrack app, so the Liquid
-Glass selection lens samples the page.
+The native tab bar is now a bare UITabBar over the web view, as in the owner's
+TrickTrack app, so the Liquid Glass selection lens samples the page; the user
+approved it on device.
 
-Next task: the user judges the tab bar's glass selector; then commit it, bump
-`bundle.iOS.bundleVersion` to 3 and upload TestFlight build 3. After that, an
-Impeccable audit of the app screen by screen, to agree on a UX/copy polish list.
+TestFlight build 0.1.0 (3) was uploaded on 2026-12-20 at 13:51 (export with
+`xcodebuild -exportArchive`, destination upload). The release link first failed:
+`@_cdecl("init_plugin_native_tabs")` was internal, so whole-module optimization made
+the symbol local; it is now `public`.
+
+Next task: an Impeccable audit of the app screen by screen, to agree with the user on
+a UX/copy polish list before changing code.
 
 Next task: unchanged — documented fresh Proxmox setup (one user, one token,
 pool-scoped grants; ADR first).
