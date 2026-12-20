@@ -1,4 +1,5 @@
 import { Icon } from "./icons";
+import { DialogButton } from "./Modal";
 import { RecreationLineage, type RecreationSource } from "./RecreationLineage";
 import { CreationRecovery } from "./CreationRecovery";
 import { CreationWorkflow, manualWorkflowAvailable, type WorkflowEvidence } from "./CreationWorkflow";
@@ -142,36 +143,39 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
     }
   }
 
-  async function attach(operation: Operation, upid: string) {
-    if (busy.current) return;
+  async function attach(operation: Operation, upid: string): Promise<boolean> {
+    if (busy.current) return false;
     const current = ++epoch.current;
     busy.current = true; setWorking(true); setError("");
     try {
       const next = await invoke<Operation>("attach_proxmox_task", { connectionId, operationId: operation.id, upid, confirmed: true });
       if (epoch.current === current) update(next);
-    } catch (reason) { if (epoch.current === current) setError(String(reason)); }
+      return true;
+    } catch (reason) { if (epoch.current === current) setError(String(reason)); return false; }
     finally { if (epoch.current === current) { busy.current = false; setWorking(false); } }
   }
 
-  async function acknowledge(operation: Operation) {
-    if (busy.current) return;
+  async function acknowledge(operation: Operation): Promise<boolean> {
+    if (busy.current) return false;
     const current = ++epoch.current;
     busy.current = true; setWorking(true); setError("");
     try {
       const next = await invoke<Operation>("acknowledge_proxmox_action", { connectionId, operationId: operation.id, confirmed: true });
       if (epoch.current === current) update(next);
-    } catch (reason) { if (epoch.current === current) setError(String(reason)); }
+      return true;
+    } catch (reason) { if (epoch.current === current) setError(String(reason)); return false; }
     finally { if (epoch.current === current) { busy.current = false; setWorking(false); } }
   }
 
-  async function clearHistory(event: FormEvent) {
+  async function clearHistory(event: FormEvent): Promise<boolean> {
     event.preventDefault();
-    if (!clearConfirmed || busy.current) return;
+    if (!clearConfirmed || busy.current) return false;
     ++epoch.current; busy.current = true; setWorking(true); setError("");
     try {
       await invoke("clear_proxmox_history", { connectionId, confirmed: true });
       setClearConfirmed(false); await loadHistory();
-    } catch (reason) { setError(String(reason)); }
+      return true;
+    } catch (reason) { setError(String(reason)); return false; }
     finally { busy.current = false; setWorking(false); }
   }
 
@@ -195,8 +199,8 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
           try { update(await invoke<Operation>("cancel_proxmox_action", { connectionId, operationId: operation.id })); }
           catch (reason) { setError(String(reason)); }
         }}>Cancel unsubmitted review</button>}
-        {operation.phase === "uncertain" && !operation.upid && <TaskAttachment operation={operation} disabled={working} onAttach={attach} />}
-        {operation.phase === "uncertain" && <UnknownOutcome operation={operation} disabled={working} onAcknowledge={acknowledge} />}
+        {operation.phase === "uncertain" && !operation.upid && <TaskAttachment operation={operation} disabled={working} error={error} onAttach={attach} />}
+        {operation.phase === "uncertain" && <UnknownOutcome operation={operation} disabled={working} error={error} onAcknowledge={acknowledge} />}
         {operation.action === "create" && operation.creationConfirmed && operation.phase !== "provisioned" && <CreationRecovery operation={operation} connectionId={connectionId} />}
         {operation.phase === "provisioned" && <CreationCompletion operation={operation} connectionId={connectionId} onUpdate={update} />}
         {operation.action === "create" && !terminal(operation) && <CreationWorkflow operation={operation} connectionId={connectionId} onUpdate={update} />}
@@ -224,10 +228,11 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
           {section.key === "done" && items.length > shown.length && <button type="button" className="activity-more" onClick={() => setHistoryLimit(limit => limit + HISTORY_PAGE)}>Show {Math.min(HISTORY_PAGE, items.length - shown.length)} more</button>}
         </section>;
       })}
-      {operations.some(terminal) && <details><summary>History settings</summary><form onSubmit={clearHistory}>
+      {operations.some(terminal) && <DialogButton label="Clear history" title="Clear completed history?" detail="On this device, for this server" disabled={working}>{close => <form className="stack" onSubmit={event => void clearHistory(event).then(done => { if (done) close(); })}>
         <label className="check"><input type="checkbox" checked={clearConfirmed} onChange={event => setClearConfirmed(event.target.checked)} disabled={working} />Clear provisioned, completed, failed, cancelled and acknowledged records for this server from this device, while saved environments and their original definitions remain retained. Unfinished actions and all dispatched incomplete creations, including failed or acknowledged ones, will be kept for recovery.</label>
-        <button type="submit" disabled={!clearConfirmed || working}>Clear completed history</button>
-      </form></details>}
+        {error && <p role="alert" className="error">{error}</p>}
+        <div className="direct-confirm-buttons"><button type="button" onClick={close}>Cancel</button><button type="submit" className="danger" disabled={!clearConfirmed || working}>Clear completed history</button></div>
+      </form>}</DialogButton>}
     </div>
     <dialog ref={dialog} className="direct-confirm" onCancel={event => { event.preventDefault(); if (!working) void finishReview(false); }} aria-labelledby="direct-confirm-title">
       {review && <><h2 id="direct-confirm-title">{actionLabel(review.action)} this machine?</h2>
@@ -244,20 +249,22 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
   </section>;
 }
 
-function UnknownOutcome({ operation, disabled, onAcknowledge }: { operation: Operation; disabled: boolean; onAcknowledge: (operation: Operation) => Promise<void> }) {
+function UnknownOutcome({ operation, disabled, error, onAcknowledge }: { operation: Operation; disabled: boolean; error: string; onAcknowledge: (operation: Operation) => Promise<boolean> }) {
   const [checked, setChecked] = useState(false);
-  return <details><summary>Finish tracking after manual review</summary>
+  return <DialogButton label="Finish tracking after manual review" title="Finish tracking this action?" detail={`Machine ${operation.target.vmid} on ${operation.target.node}`} disabled={disabled}>{close => <>
     <p>The original outcome will remain unknown. A task may still exist in Proxmox. Check the machine and related tasks before ending tracking. This does not retry or undo the action.</p>
     <label className="check"><input type="checkbox" checked={checked} onChange={event => setChecked(event.target.checked)} disabled={disabled} />I checked machine {operation.target.vmid} and its tasks in Proxmox.</label>
-    <button type="button" disabled={!checked || disabled} onClick={() => void onAcknowledge(operation)}>Finish tracking after review</button>
-  </details>;
+    {error && <p role="alert" className="error">{error}</p>}
+    <div className="direct-confirm-buttons"><button type="button" onClick={close}>Cancel</button><button type="button" className="primary" disabled={!checked || disabled} onClick={() => void onAcknowledge(operation).then(done => { if (done) close(); })}>Finish tracking after review</button></div>
+  </>}</DialogButton>;
 }
 
-function TaskAttachment({ operation, disabled, onAttach }: { operation: Operation; disabled: boolean; onAttach: (operation: Operation, upid: string) => Promise<void> }) {
+function TaskAttachment({ operation, disabled, error, onAttach }: { operation: Operation; disabled: boolean; error: string; onAttach: (operation: Operation, upid: string) => Promise<boolean> }) {
   const [upid, setUpid] = useState("");
-  return <details><summary>Resume tracking with a Proxmox task ID</summary><form onSubmit={event => { event.preventDefault(); void onAttach(operation, upid); }}>
+  return <DialogButton label="Resume tracking with a Proxmox task ID" title="Resume tracking with a task ID" detail={`Machine ${operation.target.vmid} on ${operation.target.node}`} disabled={disabled}>{close => <form className="stack" onSubmit={event => { event.preventDefault(); void onAttach(operation, upid).then(done => { if (done) close(); }); }}>
     <p>{operation.action === "create" ? `Find the clone task for source template ${operation.creation?.inputs?.request.templateVmid ?? "shown in the retained plan"} in Proxmox. Its UPID identifies the source template, not the new VM.` : "Find the task for this machine and action in Proxmox."} Verify its time and copy its full UPID. Attaching reads the task; it does not submit the action again.</p>
     <label htmlFor={`task-${operation.id}`}>Matching Proxmox task ID</label><input id={`task-${operation.id}`} value={upid} onChange={event => setUpid(event.target.value)} required maxLength={512} autoCapitalize="none" autoCorrect="off" spellCheck={false} disabled={disabled} />
-    <button type="submit" disabled={disabled || !upid}>Verify and track this task</button>
-  </form></details>;
+    {error && <p role="alert" className="error">{error}</p>}
+    <div className="direct-confirm-buttons"><button type="button" onClick={close}>Cancel</button><button type="submit" className="primary" disabled={disabled || !upid}>Verify and track this task</button></div>
+  </form>}</DialogButton>;
 }

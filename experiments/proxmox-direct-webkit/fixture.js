@@ -467,6 +467,13 @@
     const element = [...document.querySelectorAll("button")].find(button => button.textContent.trim() === text);
     assert(element && !element.disabled, `Button unavailable: ${text}`); element.click();
   }
+  // Opens a modal through its trigger button and returns the open dialog.
+  async function dialogFor(label, scope = document) {
+    const trigger = [...scope.querySelectorAll("button")].find(element => element.textContent.trim() === label);
+    assert(trigger && !trigger.disabled, `Dialog trigger unavailable: ${label}`); trigger.click();
+    await wait(() => [...document.querySelectorAll("dialog[open]")].pop()?.querySelector(".modal-header"), `${label} dialog`);
+    return [...document.querySelectorAll("dialog[open]")].pop();
+  }
   function layout() {
     assert(document.documentElement.scrollWidth <= innerWidth + 1, "Horizontal overflow");
     const navigation = document.querySelector(".direct-navigation");
@@ -716,16 +723,15 @@
         scoped("Refresh cleanup review").click();await wait(()=>recovery().querySelector("[role=alert]"),"failed cleanup refresh");assert(!recovery().querySelector(".deletion-review")&&!scoped("Delete reviewed instance"),"Failed cleanup refresh retained destructive consent controls");
         scoped("Refresh cleanup review").click();await wait(()=>deletionReviews===3&&scoped("Delete reviewed instance"),"renewed cleanup receipt");
         assert([...execution().querySelectorAll('input[type="checkbox"]')].every(box=>!box.checked),"Cleanup refresh restored destructive consent");
-        execution().querySelector("details").open=true;
         const typed=execution().querySelector('input:not([type="checkbox"])');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(typed,"201");typed.dispatchEvent(new Event("input",{bubbles:true}));
         for(const box of execution().querySelectorAll('input[type="checkbox"]')) {assert(scoped("Delete reviewed instance").disabled,"Cleanup enabled without all deletion consents");box.click();await pause();}
         await wait(()=>!scoped("Delete reviewed instance").disabled,"full destructive consent");scoped("Delete reviewed instance").click();await wait(()=>releaseDeletion,"single deletion request");setVisibility("hidden");releaseDeletion();await wait(()=>execution().textContent.includes(cleanupLost?"reply lost":"task running"),"cleanup task receipt");
         if(cleanupLost) {
-          const detail=execution().querySelector("details");detail.open=true;const field=detail.querySelector('input:not([type="checkbox"])');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,deletionTask);field.dispatchEvent(new Event("input",{bubbles:true}));await pause();assert(scoped("Attach deletion task").disabled,"Cleanup task attachment skipped consent");detail.querySelector('input[type="checkbox"]').click();await wait(()=>!scoped("Attach deletion task").disabled,"matching cleanup task consent");scoped("Attach deletion task").click();await wait(()=>execution().textContent.includes("Deletion · running"),"attached cleanup task");
+          const detail=await dialogFor("Attach matching deletion task",execution());const field=detail.querySelector('input:not([type="checkbox"])');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,deletionTask);field.dispatchEvent(new Event("input",{bubbles:true}));await pause();assert(scoped("Attach deletion task").disabled,"Cleanup task attachment skipped consent");detail.querySelector('input[type="checkbox"]').click();await wait(()=>!scoped("Attach deletion task").disabled,"matching cleanup task consent");scoped("Attach deletion task").click();await wait(()=>execution().textContent.includes("Deletion · running"),"attached cleanup task");
         }
         if(reconciliationScenario) {
           scoped("Read deletion status").click();await wait(()=>execution().textContent.includes("Original deletion task failed"),"retained failed deletion task");
-          const detail=execution().querySelector(".deletion-reconciliation");detail.open=true;const choice=detail.querySelector("input");
+          const detail=await dialogFor("Verify absence after failed or external cleanup",execution());const choice=detail.querySelector("input");
           assert(scoped("Verify deletion absence").disabled&&reconciliations===0,"Failed task automatically reconciled or restored request consent");
           setVisibility("visible");await new Promise(resolve=>setTimeout(resolve,2700));assert(reconciliations===0,"Reconciliation ran through polling");
           choice.click();await wait(()=>!scoped("Verify deletion absence").disabled,"explicit absence request");scoped("Verify deletion absence").click();await wait(()=>execution().querySelector("[role=alert]"),"remaining-volume refusal");
@@ -736,7 +742,7 @@
         scoped("Read deletion status").click();await wait(()=>execution().textContent.includes("Task OK but"),"cleanup task OK without absence");assert(!execution().textContent.includes("Instance deleted and retired"),"Cleanup task alone retired failed source");scoped("Read deletion status").click();await wait(()=>execution().textContent.includes("Instance deleted and retired"),"verified incomplete cleanup retirement");
         }
         button("Refresh saved environments");await wait(()=>document.querySelector(".direct-environments article"),"incomplete origin registry");const row=document.querySelector(".direct-environments article");assert(row.textContent.includes("Provisioning was never verified")&&row.textContent.includes("Instance deleted and retired")&&!row.textContent.includes("Provisioned at"),"Registry claimed ready guest for failed source");assert([...row.querySelectorAll("button")].filter(b=>b.textContent.includes("SSH")||b.textContent.includes("Observe")).every(b=>b.disabled),"Incomplete record offered guest access");layout();
-        const settings=[...document.querySelectorAll(".direct-actions details")].find(d=>d.querySelector("summary")?.textContent==="History settings");settings.open=true;settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>!recovery(),"retired original history release");assert(cleanupRecord.canonicalYaml.includes("apiVersion: vmanyware.dev/v1")&&cleanupFreezes===1&&deletionDispatches===1&&confirmations===0,"Cleanup lost definition or resent creation/deletion");
+        const settings=await dialogFor("Clear history");settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>!recovery(),"retired original history release");assert(cleanupRecord.canonicalYaml.includes("apiVersion: vmanyware.dev/v1")&&cleanupFreezes===1&&deletionDispatches===1&&confirmations===0,"Cleanup lost definition or resent creation/deletion");
         button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline cleaned source");await wait(()=>document.querySelector(".direct-environments article")?.textContent.includes("Instance deleted and retired"),"offline incomplete retirement");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`${reconciliationScenario?"Deletion reconciliation":"Incomplete cleanup"} ${cleanupLost?"lost":"normal"} React/WebKit ${innerWidth}px: separate freeze/destructive consent, no readiness claim, one deletion, explicit task recovery, independent retirement, history release and offline definition retention pass.`});return;
       }
       if(recoveryScenario) {
@@ -744,7 +750,7 @@
         button("Inspect incomplete creation");await wait(()=>recovery().querySelector(".deletion-review"),"owned cleanup scope");assert(recovery().textContent.includes("local-lvm:vm-201-disk-0")&&recovery().textContent.includes("actual deletion requires separate")&&!recovery().querySelector(".deletion-review button,.deletion-review input"),"Read-only recovery allowed mutation or hid scope");layout();
         button("Inspect incomplete creation");await wait(()=>recovery().querySelector("[role=alert]"),"failed cleanup scope invalidation");assert(!recovery().querySelector(".deletion-review"),"Failed inspection retained old scope");
         button("Inspect incomplete creation");await wait(()=>recovery().textContent.includes("Clone task is still unresolved"),"recovery blockers");assert(!recovery().querySelector(".deletion-review"),"Blocked creation got cleanup scope");
-        const settings=[...document.querySelectorAll(".direct-actions details")].find(d=>d.querySelector("summary")?.textContent==="History settings");settings.open=true;settings.querySelector("input").click();await pause();button("Clear completed history");await pause();assert(actionRecord?.id==="recovery-original"&&recovery()?.textContent.includes("original definition"),"History clear erased incomplete creation evidence");
+        const settings=await dialogFor("Clear history");settings.querySelector("input").click();await pause();button("Clear completed history");await pause();assert(actionRecord?.id==="recovery-original"&&recovery()?.textContent.includes("original definition"),"History clear erased incomplete creation evidence");
         const definition=[...recovery().querySelectorAll("details")].find(d=>d.querySelector("summary")?.textContent==="Original incomplete creation definition");definition.open=true;assert(definition.textContent.includes("apiVersion: vmanyware.dev/v1"),"Recovery lost original definition");layout();
         button("Inspect incomplete creation");await wait(()=>releaseRecovery,"deferred recovery reply");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"disconnect during recovery");releaseRecovery();await pause();assert(!recovery()&&confirmations===0&&deletionDispatches===0&&recoveryReads===4,"Late reply crossed scope or recovery sent mutation");
         window.webkit.messageHandlers.result.postMessage({ok:true,message:`Creation recovery React/WebKit ${innerWidth}px: read-only scope, failed refresh invalidation, blockers, history-clear definition retention and late disconnected reply pass.`});return;
@@ -752,11 +758,11 @@
       if(environmentsScenario) {
         const panel=()=>document.querySelector(".direct-environments"), own=()=>panel().querySelectorAll("article")[0];
         await wait(()=>panel()?.querySelectorAll("article").length===2,"connected retained rows");assert([...panel().querySelectorAll("article")[1].querySelectorAll("button")].every(button=>button.disabled),"Wrong server permitted observation/SSH");
-        await wait(()=>document.querySelector(".direct-actions")?.textContent.includes("History settings"),"completed history settings");const history=document.querySelector(".direct-actions");const settings=[...history.querySelectorAll("details")].find(details=>details.querySelector("summary")?.textContent==="History settings");settings.open=true;settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>actionRecord===null,"cleared original action");button("Refresh saved environments");await wait(()=>own()?.textContent.includes("Original operation retained-original-operation"),"retained identity after clear");assert(panel().querySelectorAll("article").length===2,"History clear removed retained environments");
+        await wait(()=>document.querySelector(".direct-actions")?.textContent.includes("Clear history"),"completed history settings");const settings=await dialogFor("Clear history");settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>actionRecord===null,"cleared original action");button("Refresh saved environments");await wait(()=>own()?.textContent.includes("Original operation retained-original-operation"),"retained identity after clear");assert(panel().querySelectorAll("article").length===2,"History clear removed retained environments");
         if(deletionExecutionScenario) {
           const find=(text)=>[...own().querySelectorAll("button")].find(b=>b.textContent===text);
           find("Review instance deletion").click();await wait(()=>own().querySelector(".deletion-execution"),"deletion approval form");
-          const execution=()=>own().querySelector(".deletion-execution");execution().querySelector("details").open=true;
+          const execution=()=>own().querySelector(".deletion-execution");
           const approve=()=>find("Delete reviewed instance");
           assert(approve().disabled,"Deletion enabled without consent");
           const write=(element,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(element,value);element.dispatchEvent(new Event("input",{bubbles:true}));};
@@ -767,7 +773,7 @@
           setVisibility("hidden");releaseDeletion();await wait(()=>execution().textContent.includes(deletionLost?"reply lost":"task running"),"deletion attempt response");
           assert(find("Review instance deletion").disabled&&find("Prepare SSH for saved instance").disabled,"Unresolved deletion allowed stale remote action");
           if(deletionLost) {
-            const details=execution().querySelector("details");details.open=true;
+            const details=await dialogFor("Attach matching deletion task",execution());
             const field=details.querySelector('input:not([type="checkbox"])');write(field,deletionTask);await pause();
             assert(find("Attach deletion task").disabled,"Attachment skipped independent consent");details.querySelector('input[type="checkbox"]').click();await wait(()=>!find("Attach deletion task").disabled,"task attachment consent");find("Attach deletion task").click();await wait(()=>deletionAttachments===1&&execution().textContent.includes("Deletion · running"),"attached deletion task");
           }
@@ -800,7 +806,7 @@
           reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"read-only deletion review");
           let review=own().querySelector(".deletion-review");assert(review.textContent.includes("local-lvm:vm-201-disk-0")&&review.textContent.includes("local-lvm:vm-201-fleece")&&review.textContent.includes("local:iso/debian.iso")&&review.textContent.includes("local-lvm:vm-201-orphan"),"Deletion review lost candidate/preserved effects");assert(review.textContent.includes("Execution requires separate explicit approval")&&!review.querySelector("button,input"),"Read-only review offered destructive consent/dispatch");layout();
           reviewButton().click();await wait(()=>panel().querySelector("[role=alert]"),"failed deletion review");assert(!own().querySelector(".deletion-review")&&own().textContent.includes("192.0.2.41"),"Failed deletion review retained old scope or erased original proof");
-          reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"renewed read-only scope");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline deletion review");await wait(()=>own()?.querySelector(".deletion-review"),"retained deletion review offline");assert([...own().querySelectorAll("button")].every(button=>button.disabled)&&deletionReviews===3&&confirmations===0&&firstStartPosts===0,"Offline/read-only deletion review enabled mutation");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Deletion review React/WebKit ${innerWidth}px: exact retained target, candidate/preserved effects, no destructive action, failed-review invalidation and historical offline retention pass.`});return;
+          reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"renewed read-only scope");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline deletion review");await wait(()=>[...(own()?.querySelectorAll("button")??[])].some(b=>b.textContent==="Open the deletion review"),"retained deletion review offline");await dialogFor("Open the deletion review",own());assert(own().querySelector("dialog[open] .deletion-review"),"Offline review lost its saved scope");assert([...own().querySelectorAll("button")].filter(button=>!["Open the deletion review","Close"].includes(button.textContent||button.getAttribute("aria-label"))).every(button=>button.disabled)&&deletionReviews===3&&confirmations===0&&firstStartPosts===0,"Offline/read-only deletion review enabled mutation");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Deletion review React/WebKit ${innerWidth}px: exact retained target, candidate/preserved effects, no destructive action, failed-review invalidation and historical offline retention pass.`});return;
         }
         own().querySelector("button").click();await wait(()=>own().textContent.includes("Proxmox power: running"),"owned observation");own().querySelector("button").click();await wait(()=>own().textContent.includes("does not match the retained identity"),"reused VMID observation");assert(!own().textContent.includes("Proxmox power: running"),"Identity mismatch retained old observed power");own().querySelector("button").click();await wait(()=>own().textContent.includes("Observation unavailable"),"failed observation");assert(own().textContent.includes("192.0.2.41"),"Failed read erased historical evidence");
         [...own().querySelectorAll("button")].find(button=>button.textContent==="Prepare SSH for saved instance").click();await wait(()=>document.getElementById("direct-ssh-host")?.value==="192.0.2.55","fresh retained SSH handoff");await wait(()=>document.querySelector(".trust-card"),"retained SSH trust boundary");assert([...document.querySelectorAll("button")].find(button=>button.textContent==="Trust this key").disabled&&guestSshPreparations===1,"Retained SSH skipped trust or used stale address");button("Machines");await pause();
@@ -1068,18 +1074,18 @@
       layout(); failSnapshots = true; button("Refresh snapshots");
       await wait(() => document.querySelector(".direct-snapshots [role=alert]"), "snapshot permission failure");
       assert(!document.querySelector(".direct-snapshots").textContent.includes("before-work"), "Failed read retained unlabelled snapshot data");
-      button("Close snapshots"); await wait(() => !document.querySelector(".direct-snapshots"), "snapshot list closed");
+      document.querySelector(".direct-snapshots .modal-header button").click(); await wait(() => !document.querySelector(".direct-snapshots"), "snapshot list closed");
       if (restoreScenario) {
         restoreFlow = true; button("Snapshots");
         await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("before-work"), "restorable snapshot");
-        button("Review restoration"); await wait(() => document.querySelector("dialog[open]"), "restore review");
+        button("Review restoration"); await wait(() => document.querySelector(".direct-actions dialog[open]"), "restore review");
         const confirm = () => [...document.querySelectorAll("dialog button")].find(button => button.textContent === "Restore machine 201");
         assert(confirm().disabled && confirmations === 0, "Restore skipped loss consent");
-        assert(document.querySelector("dialog").textContent.includes("before-work") && document.querySelector("dialog").textContent.includes("will be lost"), "Restore review lost target/warning");
+        const restoreReview = document.querySelector(".direct-actions dialog"); assert(restoreReview.textContent.includes("before-work") && restoreReview.textContent.includes("will be lost"), "Restore review lost target/warning");
         document.getElementById("direct-restore-consent").click(); await pause(); assert(!confirm().disabled, "Loss consent did not enable restore");
-        layout(); button("Cancel"); await wait(() => !document.querySelector("dialog[open]"), "cancelled restore");
+        layout(); button("Cancel"); await wait(() => !document.querySelector(".direct-actions dialog[open]"), "cancelled restore");
         assert(confirmations === 0, "Cancelled restore submitted");
-        button("Review restoration"); await wait(() => document.querySelector("dialog[open]"), "new restore review");
+        button("Review restoration"); await wait(() => document.querySelector(".direct-actions dialog[open]"), "new restore review");
         assert(confirm().disabled && !document.getElementById("direct-restore-consent").checked, "Restore consent leaked across reviews");
         document.getElementById("direct-restore-consent").click(); await pause(); button("Restore machine 201");
         await wait(() => document.querySelector(".direct-actions .direct-operation")?.textContent.includes("succeeded"), "restore task completion");
@@ -1093,12 +1099,12 @@
         const description = document.getElementById("direct-snapshot-description");
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(description, "Work save"); description.dispatchEvent(new Event("input", { bubbles: true }));
         await pause(); button("Review snapshot creation");
-        await wait(() => document.querySelector("dialog[open]"), "snapshot review");
+        await wait(() => document.querySelector(".direct-actions dialog[open]"), "snapshot review");
         assert(confirmations === 0, "Snapshot submitted before consent");
-        assert(document.querySelector("dialog").textContent.includes("new-work") && document.querySelector("dialog").textContent.includes("independent backup"), "Snapshot review lost name/limitations");
-        layout(); button("Cancel"); await wait(() => !document.querySelector("dialog[open]"), "cancelled snapshot review");
+        const snapshotReview = document.querySelector(".direct-actions dialog"); assert(snapshotReview.textContent.includes("new-work") && snapshotReview.textContent.includes("independent backup"), "Snapshot review lost name/limitations");
+        layout(); button("Cancel"); await wait(() => !document.querySelector(".direct-actions dialog[open]"), "cancelled snapshot review");
         assert(confirmations === 0, "Snapshot cancellation submitted");
-        button("Review snapshot creation"); await wait(() => document.querySelector("dialog[open]"), "second snapshot review");
+        button("Review snapshot creation"); await wait(() => document.querySelector(".direct-actions dialog[open]"), "second snapshot review");
         button("Create snapshot of machine 201");
         await wait(() => document.querySelector(".direct-actions .direct-operation")?.textContent.includes("succeeded"), "snapshot completion");
         await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("new-work"), "snapshot list refreshed after success");
@@ -1175,7 +1181,7 @@
         await Promise.allSettled(pending);
         assert(refreshes > beforePull, "Pull-to-refresh did not read the machines");
         layout();
-        const history = [...document.querySelectorAll(".direct-actions details")].find(element => element.querySelector("summary")?.textContent === "History settings"); history.open = true;
+        const history = await dialogFor("Clear history");
         const checkbox = history.querySelector('input[type="checkbox"]'); checkbox.click(); await pause();
         const completed = { ...actionRecord };
         button("Clear completed history"); await wait(() => !document.querySelector(".direct-operation"), "history cleared");
@@ -1186,8 +1192,8 @@
         button("Refresh history"); await wait(() => refreshes > beforeLate, "machines refreshed after a history reload saw the end");
         actionRecord = { ...completed, id: "uncertain-fixture", phase: "uncertain", upid: null, note: "Original outcome is unknown." };
         button("Refresh history"); await wait(() => document.querySelector(".direct-operation")?.textContent.includes("uncertain"), "unknown outcome restored");
-        const unknown = [...document.querySelectorAll(".direct-actions details")].find(element => element.querySelector("summary")?.textContent === "Finish tracking after manual review"); unknown.open = true;
-        assert(unknown.querySelector("button").disabled, "Unknown outcome acknowledgement skipped consent");
+        const unknown = await dialogFor("Finish tracking after manual review");
+        assert([...unknown.querySelectorAll("button")].find(element => element.textContent === "Finish tracking after review").disabled, "Unknown outcome acknowledgement skipped consent");
         unknown.querySelector('input[type="checkbox"]').click(); await pause(); button("Finish tracking after review");
         await wait(() => document.querySelector(".direct-operation")?.textContent.includes("acknowledged"), "manual acknowledgement");
         assert(confirmations === 1, "Acknowledging an outcome resubmitted the action");

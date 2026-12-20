@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Icon } from "./icons";
 
 /**
  * Centered native modal: focus containment, Escape dismissal and focus restoration.
@@ -18,4 +19,26 @@ export function Modal({ labelledBy, onClose, className = "", children }: { label
     onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="modal-body">{children}</div>
   </dialog>;
+}
+
+/** Title row of a modal, with its close button. */
+export function ModalHeader({ id, title, detail, onClose, closeDisabled = false }: { id: string; title: ReactNode; detail?: ReactNode; onClose: () => void; closeDisabled?: boolean }) {
+  return <header className="modal-header">
+    <div><h2 id={id}>{title}</h2>{detail && <p>{detail}</p>}</div>
+    <button type="button" className="icon" aria-label="Close" title="Close" disabled={closeDisabled} onClick={onClose}><Icon name="close" /></button>
+  </header>;
+}
+
+/**
+ * A button that opens a form or a confirmation in a modal, so the fields never
+ * appear somewhere else on the page.
+ */
+export function DialogButton({ label, title, detail, className, disabled, children }: { label: ReactNode; title: ReactNode; detail?: ReactNode; className?: string; disabled?: boolean; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const close = () => setOpen(false);
+  return <>
+    <button type="button" className={className} disabled={disabled} aria-haspopup="dialog" onClick={() => setOpen(true)}>{label}</button>
+    {open && <Modal labelledBy={id} onClose={close}><ModalHeader id={id} title={title} detail={detail} onClose={close} />{children(close)}</Modal>}
+  </>;
 }

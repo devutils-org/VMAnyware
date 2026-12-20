@@ -396,3 +396,15 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .pull-refresh.refreshing span { animation: pull-refresh-spin .8s linear infinite; }
 @keyframes pull-refresh-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .pull-refresh.refreshing span { animation-duration: 2.4s; } }
+
+/* Modal title row with its close button; wide modals hold lists such as snapshots. */
+.modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 0 0 16px; }
+.modal-header h2 { margin: 0; font-size: 20px; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.modal-header p { margin: 4px 0 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.modal-header .icon { flex: none; }
+.direct-confirm.modal.wide { width: min(640px, calc(100% - 32px)); }
+.modal-body > .stack + .stack { margin-top: 20px; }
+@media (max-width: 760px) {
+  .direct-confirm.modal { width: calc(100% - 24px); max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px); }
+  .modal-body { padding: 20px; }
+}

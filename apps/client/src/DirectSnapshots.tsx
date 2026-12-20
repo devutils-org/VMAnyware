@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import type { DirectActionRequest } from "./DirectActions";
 import { invoke } from "@tauri-apps/api/core";
 import { when } from "./time";
+import { Modal, ModalHeader } from "./Modal";
 
 export type SnapshotTarget = { node: string; vmid: number; type: "qemu" | "lxc" };
 type Snapshot = { name: string; description: string; createdAt: number | null; includesRam: boolean | null; parent: string | null; providerState: string | null };
 
-export function DirectSnapshots({ connectionId, target, onClose, onCreate, disabled, revision }: { connectionId: number; target: SnapshotTarget; onClose: () => void; onCreate: (request: DirectActionRequest) => void; disabled: boolean; revision: number }) {
+export function DirectSnapshots({ connectionId, target, machineName, onClose, onCreate, disabled, revision }: { connectionId: number; target: SnapshotTarget; machineName?: string | null; onClose: () => void; onCreate: (request: DirectActionRequest) => void; disabled: boolean; revision: number }) {
   const [name, setName] = useState(""), [description, setDescription] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [snapshots, setSnapshots] = useState<Snapshot[] | null>(null);
@@ -20,9 +21,9 @@ export function DirectSnapshots({ connectionId, target, onClose, onCreate, disab
     }).catch(reason => { if (active) setError(String(reason)); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [connectionId, target.node, target.vmid, target.type, attempt, revision]);
-  return <section className="panel direct-snapshots" aria-label="Machine snapshots">
-    <div className="panel-header"><h2>Snapshots · {target.node} / {target.vmid}</h2><button type="button" onClick={onClose}>Close snapshots</button></div>
-    <div className="panel-body stack">
+  return <Modal labelledBy="direct-snapshots-title" className="wide direct-snapshots" onClose={onClose}>
+    <ModalHeader id="direct-snapshots-title" title={`Snapshots of ${machineName || `machine ${target.vmid}`}`} detail={`${target.node} · #${target.vmid}`} onClose={onClose} />
+    <div className="stack">
       <p className="hint">Listing snapshots does not establish storage support or whether a snapshot is safe to restore.</p>
       {busy && <p role="status">Reading snapshots…</p>}
       {error && <p role="alert" className="error">{error}</p>}
@@ -45,5 +46,5 @@ export function DirectSnapshots({ connectionId, target, onClose, onCreate, disab
       </form>}
       <button type="button" disabled={busy} onClick={() => setAttempt(value => value + 1)}>Refresh snapshots</button>
     </div>
-  </section>;
+  </Modal>;
 }

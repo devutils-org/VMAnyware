@@ -9,6 +9,7 @@ import { DirectSshContext } from "./DirectSshContext";
 import type { ConsoleTarget } from "./Console";
 import type { GuestNetwork } from "./CreationGuestNetwork";
 import { when } from "./time";
+import { Modal, ModalHeader } from "./Modal";
 
 type Observation = { kind: "owned" | "identity_mismatch" | "not_visible" | "unavailable"; power: string | null; configurationChanged: boolean | null; locked: boolean | null; observedAt: number };
 type Environment = { recreatedFrom?: RecreationSource | null; origin?: "provisioned" | "incomplete_cleanup"; recreation?: Mapping | null; deletionAttempt?: DeletionAttempt | null; deletion?: DeletionReview | null; instanceId: string; operationId: string; endpoint: string; target: { node: string; vmid: number }; name: string; definitionHash: string; canonicalYaml: string; planHash: string; guestUser: string; provisioned: { network: GuestNetwork; observedAt: number } | null; observation: Observation | null };
@@ -20,6 +21,8 @@ const observationText = (value: Observation) => value.kind === "owned"
 
 export function DirectEnvironments({ native, connectionId = null, endpoint = null, onRecreate }: { native: boolean; connectionId?: number | null; endpoint?: string | null; onRecreate?: (value: Recreation) => void }) {
   const [records, setRecords] = useState<Environment[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  // The record whose deletion review is open in a modal.
+  const [deleting, setDeleting] = useState<string | null>(null);
   const epoch = useRef(0), serial = useRef(0), pending = useRef<number | null>(null);
   const openSsh = useContext(DirectSshContext);
   const key = (record: Environment) => `${record.endpoint}/${record.instanceId}`;
@@ -48,7 +51,10 @@ export function DirectEnvironments({ native, connectionId = null, endpoint = nul
         if (epoch.current === current) openSsh?.(result.target);
       } else {
         const result = await invoke<Environment>(action === "observe" ? "observe_proxmox_environment" : "prepare_proxmox_deletion_review", args);
-        if (epoch.current === current) setRecords(previous => previous.map(item => key(item) === key(result) ? result : item));
+        if (epoch.current === current) {
+          setRecords(previous => previous.map(item => key(item) === key(result) ? result : item));
+          if (action === "delete_review") setDeleting(key(result));
+        }
       }
     } catch (reason) { if (epoch.current === current) setError(String(reason)); }
     finally { if (epoch.current === current && pending.current === job) { pending.current = null; setBusy(false); } }
@@ -69,11 +75,16 @@ export function DirectEnvironments({ native, connectionId = null, endpoint = nul
           {record.provisioned ? <p>Provisioned at {when(record.provisioned.observedAt)}. Address then: <span className="mono">{record.provisioned.network.ipv4}</span> · user {record.guestUser}.</p> : <p>Incomplete creation retained for cleanup. Provisioning was never verified; no ready guest or usable address is claimed.</p>}
           {record.recreatedFrom && <RecreationLineage source={record.recreatedFrom} />}
           {record.observation ? <div role="status"><p>{observationText(record.observation)}</p><p className="hint">Observed {when(record.observation.observedAt)}; this is a dated read, not continuous monitoring.</p></div> : <p>No current observation is available. Any retained creation evidence remains historical.</p>}
-          <div className="actions-row"><button type="button" disabled={busy || !connected || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "observe")}>Observe saved instance</button><button type="button" disabled={busy || !connected || !openSsh || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "ssh")}>Prepare SSH for saved instance</button><button type="button" disabled={busy || !connected || !!record.deletionAttempt} onClick={() => void read(record, "delete_review")}>Review instance deletion</button></div>
+          <div className="actions-row"><button type="button" disabled={busy || !connected || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "observe")}>Observe saved instance</button><button type="button" disabled={busy || !connected || !openSsh || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "ssh")}>Prepare SSH for saved instance</button><button type="button" disabled={busy || !connected || !!record.deletionAttempt} aria-haspopup="dialog" onClick={() => void read(record, "delete_review")}>Review instance deletion</button></div>
           {!connected && <p className="hint">Connect to this exact Proxmox server to observe the instance or prepare SSH.</p>}
           <p className="hint">SSH preparation rechecks the owned running guest, retained configuration and MAC-bound address. Verify its host key and choose authentication in SSH sessions. A changed configuration requires inspection; the saved address is not used automatically.</p>
-          {record.deletion && !record.deletionAttempt && <DeletionReviewDetails review={record.deletion} />}
-          {(record.deletion || record.deletionAttempt) && <DeletionExecution key={`${key(record)}.${connectionId}`} record={record} connectionId={connected ? connectionId : null} onBusy={setBusy} onUpdate={result => setRecords(previous => previous.map(item => key(item) === key(result) ? result : item))} />}
+          {record.deletion && !record.deletionAttempt && deleting === key(record) && <Modal labelledBy="deletion-review-title" className="wide deletion-modal" onClose={() => { if (!busy) setDeleting(null); }}>
+            <ModalHeader id="deletion-review-title" title={`Delete ${record.name}?`} detail={`${record.target.node} · #${record.target.vmid}`} closeDisabled={busy} onClose={() => setDeleting(null)} />
+            <DeletionReviewDetails review={record.deletion} />
+            <DeletionExecution key={`${key(record)}.${connectionId}.review`} record={record} connectionId={connected ? connectionId : null} onBusy={setBusy} onUpdate={result => setRecords(previous => previous.map(item => key(item) === key(result) ? result : item))} />
+          </Modal>}
+          {record.deletion && !record.deletionAttempt && deleting !== key(record) && <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => setDeleting(key(record))}>Open the deletion review</button>}
+          {record.deletionAttempt && <DeletionExecution key={`${key(record)}.${connectionId}`} record={record} connectionId={connected ? connectionId : null} onBusy={setBusy} onUpdate={result => setRecords(previous => previous.map(item => key(item) === key(result) ? result : item))} />}
           {record.recreation && onRecreate && <button type="button" disabled={busy || !connected || record.deletionAttempt?.phase !== "deleted"} onClick={() => onRecreate({ instanceId: record.instanceId, mapping: record.recreation! })}>Plan a new instance from this definition</button>}
           <details><summary>Saved definition and instance identity</summary>
             <p className="mono">Instance {record.instanceId}<br />Definition SHA-256 {record.definitionHash}<br />Plan SHA-256 {record.planHash}<br />Original operation {record.operationId}</p>
