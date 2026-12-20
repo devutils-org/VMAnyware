@@ -10,7 +10,7 @@ import { BrandMark } from "./BrandMark";
 import { SetupGuideButton } from "./SetupGuide";
 import { Icon } from "./icons";
 import "./direct.css";
-import { DirectActions, type DirectActionRequest } from "./DirectActions";
+import { DirectActions, type DirectActionRequest, type SettledAction } from "./DirectActions";
 import { DirectSnapshots, type SnapshotTarget } from "./DirectSnapshots";
 import { CreationResourcesDialog } from "./CreationResources";
 import { MachineDetail, gib, machineName, powerKey, type Machine } from "./MachineDetail";
@@ -55,6 +55,7 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
   const [observed, setObserved] = useState("");
   const [powerRequest, setDirectActionRequest] = useState<DirectActionRequest | null>(null);
   const [snapshotRevision, setSnapshotRevision] = useState(0);
+  const [settledActions, setSettledActions] = useState<SettledAction[]>([]);
   const [recreation, setRecreation] = useState<Recreation | null>(null);
   const [showCreationResources, setShowCreationResources] = useState(false);
   const [snapshotTarget, setSnapshotTarget] = useState<SnapshotTarget | null>(null);
@@ -302,7 +303,7 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
     </main>
 
     {inventory && showCreationResources && <CreationResourcesDialog key={`resources.${inventory.connectionId}.${recreation?.instanceId ?? "new"}`} recreation={recreation} connectionId={inventory.connectionId} nodes={inventory.nodes} onClose={() => setShowCreationResources(false)} />}
-    {inventory && snapshotTarget && <DirectSnapshots key={`${inventory.connectionId}.${snapshotTarget.node}.${snapshotTarget.type}.${snapshotTarget.vmid}`} connectionId={inventory.connectionId} target={snapshotTarget} machineName={inventory.machines.find(machine => machine.node === snapshotTarget.node && machine.vmid === snapshotTarget.vmid)?.name} onClose={() => setSnapshotTarget(null)} onCreate={setDirectActionRequest} disabled={busy || powerRequest !== null} revision={snapshotRevision} />}
-    {inventory && <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} endpoint={inventory.endpoint} request={powerRequest} historyHost={activityHost} onPending={onPending} onClose={() => setDirectActionRequest(null)} onSettled={() => { refreshAfterAction(); setSnapshotRevision(value => value + 1); }} />}
+    {inventory && snapshotTarget && <DirectSnapshots key={`${inventory.connectionId}.${snapshotTarget.node}.${snapshotTarget.type}.${snapshotTarget.vmid}`} connectionId={inventory.connectionId} target={snapshotTarget} machineName={inventory.machines.find(machine => machine.node === snapshotTarget.node && machine.vmid === snapshotTarget.vmid)?.name} onClose={() => setSnapshotTarget(null)} onCreate={setDirectActionRequest} disabled={busy || powerRequest !== null} revision={snapshotRevision} settled={settledActions} />}
+    {inventory && <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} endpoint={inventory.endpoint} request={powerRequest} historyHost={activityHost} onPending={onPending} onClose={() => setDirectActionRequest(null)} onSettled={settled => { refreshAfterAction(); setSnapshotRevision(value => value + 1); setSettledActions(settled); }} />}
   </>;
 }

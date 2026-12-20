@@ -604,3 +604,60 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .setup-guide .actions-row { margin-top: 24px; }
 .setup-guide .actions-row .primary { width: 100%; justify-content: center; }
 @media (max-width: 760px) { .setup-guide .guide-values { gap: 10px; padding: 14px; } }
+
+/* ---------- action groups: gap-spaced, never margin-offset; stacked full width on the phone ---------- */
+.direct-app button[type="submit"].secondary { background: #ffffff0a; border-color: var(--line-strong); color: var(--fg); font-weight: 500; }
+.direct-app button[type="submit"].secondary:hover:not(:disabled) { background: #ffffff14; border-color: var(--accent); }
+.direct-confirm-buttons { justify-content: flex-end; }
+@media (max-width: 760px) {
+  .direct-app :is(.actions-row, .identity-actions, .connection-fields:not(:has(> input, > select, > label))):not(.trusted-host-heading .identity-actions, .mobile-terminal-controls .connection-fields) { flex-direction: column; align-items: stretch; gap: 10px; }
+  /* Dialog groups list Cancel first in the source (desktop order); the phone puts the act on top, Cancel last as in iOS alerts. */
+  .direct-app .direct-confirm-buttons { flex-direction: column-reverse; align-items: stretch; gap: 10px; }
+  .direct-app :is(.actions-row, .identity-actions, .direct-confirm-buttons, .connection-fields):not(.trusted-host-heading .identity-actions, .mobile-terminal-controls .connection-fields) > :is(button, select) { width: 100%; margin: 0; justify-content: center; }
+}
+
+/* ---------- application key ---------- */
+.identity-public-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.direct-app .identity-public-heading label { margin: 0; font-weight: 600; color: var(--fg); }
+.identity-public-heading button { flex: none; }
+.identity-public textarea { margin: 0; }
+.identity-fingerprint, .fingerprint-block { display: grid; gap: 6px; margin: 16px 0 0; }
+.identity-fingerprint span, .fingerprint-block span { font-size: 12px; color: var(--muted); }
+.identity-fingerprint code, .fingerprint-block code { display: block; padding: 10px 12px; font: 13px/1.5 var(--mono); color: var(--fg); overflow-wrap: anywhere; background: #030305; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.fingerprint-block.previous code { color: var(--muted); }
+.trust-card > p:first-child { margin-top: 0; }
+.trust-card .consent { margin-top: 16px; }
+.identity-public > button:last-child { width: 100%; margin-top: 14px; }
+
+/* ---------- terminal toolbar: above the screen, out of the tab bar's reach ---------- */
+.terminal-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.terminal-toolbar p { margin: 0; min-width: 0; color: var(--muted); }
+.terminal-tools { display: flex; gap: 6px; flex: none; }
+.direct-app .terminal-tools button { width: 44px; min-height: 44px; padding: 0; border-radius: 12px; }
+.direct-app .terminal-tools .terminal-key { font: 600 13px/1 var(--mono); }
+.direct-app .terminal-tools button.danger { border-color: #ec8a7340; }
+
+/* ---------- snapshots: list, form and outcome as separate screens ---------- */
+.snapshot-toolbar { display: flex; gap: 8px; }
+.snapshot-toolbar .primary { flex: 1; }
+.direct-app .snapshot-toolbar .icon { width: 44px; flex: none; }
+.direct-snapshots .snapshot-item { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.direct-snapshots .snapshot-item h3 { margin: 0; font-size: 16px; }
+.direct-snapshots .snapshot-item p { margin: 6px 0 0; }
+.direct-snapshots .snapshot-item > button { width: 100%; margin-top: 14px; }
+.snapshot-item.just-created { border-color: var(--running); box-shadow: 0 0 0 1px var(--running) inset; animation: just-created 1.4s cubic-bezier(.22, 1, .36, 1); }
+@keyframes just-created { from { background: color-mix(in srgb, var(--running) 18%, var(--surface)); } }
+.snapshot-form h3 { margin: 0; font-size: 17px; }
+.snapshot-form label { margin-top: 0; }
+.snapshot-outcome { justify-items: center; text-align: center; padding-block: 24px 4px; }
+.snapshot-outcome h3 { margin: 0; font-size: 19px; }
+.snapshot-outcome p { margin: 0; }
+.snapshot-outcome .direct-confirm-buttons { width: 100%; justify-content: center; }
+.outcome-mark { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; animation: pop .32s cubic-bezier(.22, 1, .36, 1); }
+.outcome-mark.ok { background: var(--running); color: #06180f; }
+.outcome-mark.failed { background: var(--danger); color: #1b0a06; }
+.outcome-mark.pending { width: 44px; height: 44px; border: 3px solid var(--line-strong); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .outcome-mark, .snapshot-item.just-created { animation: none; }
+  .outcome-mark.pending { animation: spin 2.4s linear infinite; }
+}

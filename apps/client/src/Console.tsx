@@ -122,7 +122,7 @@ export function Console({ native, target, onSession, onOpenKeychain, idPrefix = 
       <div className="field grow"><label htmlFor={`${idPrefix}-host`}>{t("Address")}</label><input id={`${idPrefix}-host`} required value={host} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => { reset(); setHost(event.target.value.trim()); }} placeholder="10.10.10.205" /></div>
       <div className="field port"><label htmlFor={`${idPrefix}-port`}>{t("Port")}</label><input id={`${idPrefix}-port`} type="number" min={1} max={65535} value={port} onChange={event => { reset(); setPort(event.target.value); }} /></div>
       <div className="field user"><label htmlFor={`${idPrefix}-user`}>{t("User")}</label><input id={`${idPrefix}-user`} required pattern="[a-zA-Z0-9_.\-]+" value={username} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => { reset(); setUsername(event.target.value.trim()); }} /></div>
-      <button type="submit" disabled={!native || busy || !host}>{step === "address" ? t("Connect") : t("Check again")}</button>
+      <button type="submit" className={step === "address" ? undefined : "secondary"} disabled={!native || busy || !host}>{step === "address" ? t("Connect") : t("Check again")}</button>
     </form>
     {!native && <p className="hint">{t("Open the native application to connect.")}</p>}
     {target && !target.host && <p className="hint">{t("No address was recorded for this machine yet. Enter the guest address.")}</p>}
@@ -138,12 +138,10 @@ export function Console({ native, target, onSession, onOpenKeychain, idPrefix = 
       {inspection.status === "changed"
         ? <p role="alert" className="error">{t("This host presents a different key than the one you trusted. This happens after recreating a VM, or if someone is intercepting the connection.")}</p>
         : <p>First connection to {inspection.host}. Compare this fingerprint through an independent trusted connection to this server before trusting it.</p>}
-      <dl className="facts">
-        {inspection.previousFingerprint && <div><dt>{t("Previous")}</dt><dd className="mono">{inspection.previousFingerprint}</dd></div>}
-        <div><dt>{inspection.algorithm}</dt><dd className="mono">{inspection.fingerprint}</dd></div>
-      </dl>
+      {inspection.previousFingerprint && <p className="fingerprint-block previous"><span>{t("Previously trusted")}</span><code>{inspection.previousFingerprint}</code></p>}
+      <p className="fingerprint-block"><span>{t("Host key fingerprint")} · {inspection.algorithm}</span><code>{inspection.fingerprint}</code></p>
       <label className="consent"><input type="checkbox" checked={verified} onChange={event => setVerified(event.target.checked)} /> {t("I verified this fingerprint through an independent trusted channel.")}</label>
-      <div className="actions-row"><button type="button" className="primary" disabled={!verified} onClick={() => void trust()}>{inspection.status === "changed" ? t("Replace trusted key") : t("Trust this key")}</button><button type="button" onClick={reset}>{t("Cancel")}</button></div>
+      <div className="actions-row"><button type="button" className="primary" disabled={!verified} onClick={() => void trust()}>{inspection.status === "changed" ? t("Replace key") : t("Trust")}</button><button type="button" onClick={reset}>{t("Cancel")}</button></div>
     </div>}
 
     {(step === "identity" || step === "connecting") && !selection && <form className="identity-card" onSubmit={connect}>

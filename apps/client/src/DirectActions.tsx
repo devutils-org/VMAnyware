@@ -31,14 +31,18 @@ const sections = [
   { key: "running", title: t("In progress") },
   { key: "done", title: t("History") },
 ] as const;
+// The dialog title already names the machine: the confirming button only names the act.
+const confirmLabel = (action: Operation["action"]) => action === "snapshot" ? t("Create snapshot") : action === "restore" ? t("Restore") : action === "start" ? t("Start") : action === "shutdown" ? t("Shut down") : t("Confirm");
 const actionLabel = (action: Operation["action"]) => action === "create" ? t("Create environment") : action === "start" ? t("Start") : action === "snapshot" ? t("Create snapshot of") : action === "restore" ? t("Restore") : t("Shut down");
 
 /** A deletion recorded with its managed environment, shown read-only in Activity. */
 type Deletion = { instanceId: string; endpoint: string; name: string; target: { node: string; vmid: number }; deletionAttempt?: { id: string; phase: string; submittedAt: number; retiredAt: number | null; note: string } | null };
+// What a view needs to know about an action that just reached its end.
+export type SettledAction = { id: string; action: Operation["action"]; target: DirectActionRequest["target"]; phase: Operation["phase"]; note: string; snapshotName?: string };
 export const ENVIRONMENTS_CHANGED = "vmanyware-environments-changed";
 
 /** Runs reviewed actions from any section; its history renders into the Activity page through `historyHost`. */
-export function DirectActions({ connectionId, endpoint, request, historyHost, onPending, onClose, onSettled }: { connectionId: number; endpoint: string; request: DirectActionRequest | null; historyHost: HTMLElement | null; onPending: (count: number) => void; onClose: () => void; onSettled: () => void }) {
+export function DirectActions({ connectionId, endpoint, request, historyHost, onPending, onClose, onSettled }: { connectionId: number; endpoint: string; request: DirectActionRequest | null; historyHost: HTMLElement | null; onPending: (count: number) => void; onClose: () => void; onSettled: (settled: SettledAction[]) => void }) {
   const [operations, setOperations] = useState<Operation[]>([]), [review, setReview] = useState<Operation | null>(null);
   const [deletions, setDeletions] = useState<Deletion[]>([]);
   const [working, setWorking] = useState(false), [error, setError] = useState("");
@@ -58,12 +62,12 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
     const previous = phases.current;
     phases.current = new Map(operations.map(operation => [operation.id, operation.phase]));
     if (!previous) return;
-    const ended = operations.some(operation => {
+    const ended = operations.filter(operation => {
       if (!terminal(operation)) return false;
       const before = previous.get(operation.id);
       return before === undefined ? operation.createdAt >= mountedAt.current : !terminal({ ...operation, phase: before });
     });
-    if (ended) callbacks.current.onSettled();
+    if (ended.length) callbacks.current.onSettled(ended.map(({ id, action, target, phase, note, snapshot }) => ({ id, action, target, phase, note, snapshotName: snapshot?.request.name })));
   }, [operations]);
 
   function update(operation: Operation) {
@@ -285,7 +289,7 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
           <label className="check"><input id="direct-restore-consent" type="checkbox" checked={lossAccepted} onChange={event => setLossAccepted(event.target.checked)} disabled={working} />{t("I accept losing the changes since {snapshot}.", { snapshot: review.restore.snapshot.name })}</label></>}
         {review.action === "shutdown" && <p>{t("A clean shutdown: running work may be interrupted, nothing is forced off.")}</p>}
         <p className="hint">{t("This review expires after two minutes. Disconnecting afterwards does not cancel the task.")}</p>
-        <div className="direct-confirm-buttons"><button type="button" autoFocus disabled={working} onClick={() => void finishReview(false)}>{t("Cancel")}</button><button type="button" className={review.action === "shutdown" || review.action === "restore" ? "danger" : "primary"} disabled={working || (review.action === "restore" && !lossAccepted)} onClick={() => void finishReview(true)}>{working ? t("Sending…") : `${actionLabel(review.action)} ${t("machine {vmid}", { vmid: review.target.vmid })}`}</button></div>
+        <div className="direct-confirm-buttons"><button type="button" autoFocus disabled={working} onClick={() => void finishReview(false)}>{t("Cancel")}</button><button type="button" className={review.action === "shutdown" || review.action === "restore" ? "danger" : "primary"} disabled={working || (review.action === "restore" && !lossAccepted)} onClick={() => void finishReview(true)}>{working ? t("Sending…") : confirmLabel(review.action)}</button></div>
       </>}
     </dialog>
   </>;

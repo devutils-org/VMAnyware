@@ -362,7 +362,7 @@ html, body { overscroll-behavior: none; }
 .grid-2 > .panel > .panel-body { flex: 1; }
 
 /* Adjacent buttons outside flex rows (feature components render them inline). */
-:not(.actions-row, .connection-fields, .toolbar, .tabs, nav, .inline-form, .topbar-actions, .connect-footer, .list) > button + button { margin-left: 8px; }
+:not(.actions-row, .connection-fields, .toolbar, .tabs, nav, .inline-form, .topbar-actions, .connect-footer, .list, .identity-actions, .direct-confirm-buttons, .snapshot-toolbar, .terminal-tools) > button + button { margin-left: 8px; }
 :is(label, h3, h4) + button { margin-top: 10px; }
 button + label { margin-top: 14px; }
 

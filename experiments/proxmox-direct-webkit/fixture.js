@@ -586,7 +586,10 @@
       await capture("ssh");
       input("direct-ssh-host", "192.0.2.10"); await pause(); button("Connect");
       await wait(() => document.querySelector(".trust-card"), "host fingerprint review");
-      assert([...document.querySelectorAll("button")].find(element => element.textContent === "Trust this key").disabled, "SSH trust skipped independent verification");
+      { const actions = [...document.querySelectorAll(".trust-card .actions-row button")].map(node => node.getBoundingClientRect());
+        assert(actions.length === 2 && (innerWidth > 760 || Math.abs(actions[0].left - actions[1].left) < 1 && Math.abs(actions[0].width - actions[1].width) < 1), "Host trust actions misaligned"); }
+      await new Promise(resolve => setTimeout(resolve, 250)); await capture("host-trust");
+      assert([...document.querySelectorAll("button")].find(element => element.textContent === "Trust").disabled, "SSH trust skipped independent verification");
       layout(); button("Settings");
       if (keysScenario) {
         async function reopenKeys() {
@@ -594,37 +597,38 @@
           button("Settings");
         }
         await wait(() => document.getElementById("identity-confirmation"), "missing-key creation form");
-        assert(!document.querySelector(".identity-vault") && !document.body.textContent.includes("Unlock with passphrase"), "Missing key shows existing-key actions");
-        const create = [...document.querySelectorAll("button")].find(button => button.textContent === "Create SSH key");
+        assert(!document.querySelector(".identity-vault") && ![...document.querySelectorAll("button")].some(button => button.textContent.trim() === "Unlock"), "Missing key shows existing-key actions");
+        const create = [...document.querySelectorAll("button")].find(button => button.textContent === "Create key");
         input("identity-passphrase", "isolated-fixture-passphrase"); input("identity-confirmation", "different"); await pause();
         assert(create.disabled && identityCreates === 0, "Key creation bypassed confirmation");
-        input("identity-confirmation", "isolated-fixture-passphrase"); await pause(); button("Create SSH key");
+        input("identity-confirmation", "isolated-fixture-passphrase"); await pause(); button("Create key");
         await wait(() => document.getElementById("identity-public-key")?.value === fixtureIdentity.publicKey, "created public key");
         assert(identityCreates === 1 && document.getElementById("identity-passphrase").value === "" && !document.getElementById("identity-confirmation"), "Create retained passphrase or recreate option");
-        input("identity-passphrase", "isolated-fixture-passphrase"); await pause(); button("Unlock with passphrase");
+        input("identity-passphrase", "isolated-fixture-passphrase"); await pause(); button("Unlock");
         await wait(() => identityUnlocks === 1 && document.getElementById("identity-public-key"), "existing key unlocked");
         let copiedText = null; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => { copiedText = text; } } });
         button("Copy public key"); await wait(() => copiedText === fixtureIdentity.publicKey && [...document.querySelectorAll("button")].some(button => button.textContent === "Copied public key"), "public key copied");
         document.querySelector(".identity-vault").open = true;
-        const savedUnlock = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Unlock with saved passphrase");
-        assert(document.querySelectorAll('.identity-vault input[type="checkbox"]').length === 1 && savedUnlock().disabled, "Saved-passphrase settings not a single unselected choice");
+        const savedUnlock = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Use saved passphrase");
+        const vaultButton = text => [...document.querySelectorAll(".identity-vault button")].find(button => button.textContent === text);
+        assert(document.querySelectorAll('.identity-vault input[type="checkbox"]').length === 1 && !savedUnlock(), "Saved-passphrase settings not a single unselected choice");
         document.getElementById("remember-identity-consent").click(); await pause();
-        const save = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Save passphrase");
-        assert(save().disabled && savedUnlock().disabled && identityRemembers === 0, "Checking option alone saved a secret or enabled saved unlock");
-        input("identity-passphrase", "isolated-fixture-passphrase"); await pause(); button("Save passphrase");
-        await wait(() => identityRemembers === 1 && document.getElementById("identity-passphrase").value === "" && !savedUnlock().disabled, "confirmed vault save");
+        const save = () => vaultButton("Save");
+        assert(save().disabled && !savedUnlock() && identityRemembers === 0, "Checking option alone saved a secret or enabled saved unlock");
+        input("identity-passphrase", "isolated-fixture-passphrase"); await pause(); save().click();
+        await wait(() => identityRemembers === 1 && document.getElementById("identity-passphrase").value === "" && savedUnlock() && !savedUnlock().disabled, "confirmed vault save");
         layout(); assert(document.querySelector(".keys-page").scrollWidth <= document.querySelector(".keys-page").clientWidth + 1, "Key settings overflow narrow screen"); await capture("key-settings");
-        button("Unlock with saved passphrase"); await wait(() => identitySavedUnlocks === 1 && document.getElementById("identity-public-key"), "saved key unlock");
+        button("Use saved passphrase"); await wait(() => identitySavedUnlocks === 1 && document.getElementById("identity-public-key"), "saved key unlock");
         document.getElementById("remember-identity-consent").click(); await pause();
-        assert(identityForgets === 0 && savedUnlock().disabled, "Unchecking immediately forgot secret or left saved unlock enabled");
-        button("Forget passphrase"); await wait(() => identityForgets === 1 && !document.getElementById("remember-identity-consent").checked, "confirmed vault forget");
+        assert(identityForgets === 0 && !savedUnlock(), "Unchecking immediately forgot secret or left saved unlock enabled");
+        vaultButton("Forget").click(); await wait(() => identityForgets === 1 && !document.getElementById("remember-identity-consent").checked, "confirmed vault forget");
         assert(!document.getElementById("identity-confirmation"), "Forgetting passphrase removed SSH key");
         // A stale local remembered hint must fail back to manual authentication.
-        document.getElementById("remember-identity-consent").click(); input("identity-passphrase", "isolated-fixture-passphrase"); await pause(); button("Save passphrase");
-        await wait(() => identityRemembers === 2 && !savedUnlock().disabled, "second vault save");
-        failSavedUnlock = true; button("Unlock with saved passphrase");
+        document.getElementById("remember-identity-consent").click(); input("identity-passphrase", "isolated-fixture-passphrase"); await pause(); save().click();
+        await wait(() => identityRemembers === 2 && savedUnlock() && !savedUnlock().disabled, "second vault save");
+        failSavedUnlock = true; button("Use saved passphrase");
         await wait(() => document.querySelector(".app-identity [role=alert]"), "saved unlock failure");
-        assert(savedUnlock().disabled && !document.getElementById("remember-identity-consent").checked && identityForgets === 1, "Failed unlock retained misleading saved hint or deleted secret");
+        assert(!savedUnlock() && !document.getElementById("remember-identity-consent").checked && identityForgets === 1, "Failed unlock retained misleading saved hint or deleted secret");
         document.querySelector('[aria-label="Rename 192.0.2.10"]').click();
         await wait(() => document.querySelector("dialog[open] #trusted-host-name"), "server name popup"); layout(); await capture("host-name");
         input("trusted-host-name", "Proxmox home"); await pause(); button("Save name");
@@ -632,7 +636,7 @@
         assert(document.querySelector(".host-fingerprint").textContent.includes("SHA256:fixture") && hostForgets === 0, "Naming changed host trust");
         await reopenKeys();
         await wait(() => document.querySelector(".identity-vault") && document.querySelector(".trusted-host strong")?.textContent === "Proxmox home", "existing identity and name after navigation");
-        assert(!document.getElementById("identity-confirmation") && !document.body.textContent.includes("Create SSH key"), "Existing-key remount offers recreation");
+        assert(!document.getElementById("identity-confirmation") && ![...document.querySelectorAll("button")].some(button => button.textContent === "Create key"), "Existing-key remount offers recreation");
         hostFingerprint = "SHA256:different-fixture"; document.querySelector('[aria-label="Refresh trusted hosts"]').click();
         await wait(() => document.querySelector(".trusted-host strong")?.textContent === "noname", "changed key cannot inherit name");
         hostFingerprint = "SHA256:fixture"; document.querySelector('[aria-label="Refresh trusted hosts"]').click();
@@ -642,9 +646,9 @@
         assert(hostForgets === 0 && !document.querySelector("dialog[open]"), "Cancelling host removal changed trust"); button("Forget"); await pause(); button("Forget host key");
         await wait(() => hostForgets === 1 && document.body.textContent.includes("No host keys trusted yet"), "trusted host removal");
         failIdentityStatus = true; await reopenKeys();
-        await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Retry key status"), "key status failure");
-        assert(!document.getElementById("identity-passphrase") && !document.body.textContent.includes("Create SSH key"), "Status failure interpreted as missing key");
-        failIdentityStatus = false; button("Retry key status"); await wait(() => document.getElementById("identity-passphrase"), "key status retry");
+        await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Retry"), "key status failure");
+        assert(!document.getElementById("identity-passphrase") && ![...document.querySelectorAll("button")].some(button => button.textContent === "Create key"), "Status failure interpreted as missing key");
+        failIdentityStatus = false; [...document.querySelectorAll(".app-identity button")].find(button => button.textContent === "Retry").click(); await wait(() => document.getElementById("identity-passphrase"), "key status retry");
         assert(!JSON.stringify(localStorage).includes("isolated-fixture-passphrase"), "Key passphrase persisted in web storage");
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Keys ${innerWidth}px: missing/existing/error states, single-choice consent, saved unlock/failure, secret clearing, exact-identity names and confirmed host removal pass with simulated IPC.` }); return;
       }
@@ -850,7 +854,7 @@
           reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"renewed read-only scope");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline deletion review");await wait(()=>[...(own()?.querySelectorAll("button")??[])].some(b=>b.textContent==="Continue deletion"),"retained deletion review offline");await dialogFor("Continue deletion",own());assert(own().querySelector("dialog[open] .deletion-review"),"Offline review lost its saved scope");assert([...own().querySelectorAll("button")].filter(button=>!["Continue deletion","Close"].includes(button.textContent||button.getAttribute("aria-label"))).every(button=>button.disabled)&&deletionReviews===3&&confirmations===0&&firstStartPosts===0,"Offline/read-only deletion review enabled mutation");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Deletion review React/WebKit ${innerWidth}px: exact retained target, candidate/preserved effects, no destructive action, failed-review invalidation and historical offline retention pass.`});return;
         }
         [...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("Proxmox power: running"),"owned observation");await capture("environments");[...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("does not match the retained identity"),"reused VMID observation");assert(!own().textContent.includes("Proxmox power: running"),"Identity mismatch retained old observed power");[...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("Observation unavailable"),"failed observation");assert(own().textContent.includes("192.0.2.41"),"Failed read erased historical evidence");
-        [...own().querySelectorAll("button")].find(button=>button.textContent==="Open terminal").click();await wait(()=>document.getElementById("direct-ssh-host")?.value==="192.0.2.55","fresh retained SSH handoff");await wait(()=>document.querySelector(".trust-card"),"retained SSH trust boundary");assert([...document.querySelectorAll("button")].find(button=>button.textContent==="Trust this key").disabled&&guestSshPreparations===1,"Retained SSH skipped trust or used stale address");button("Machines");await pause();
+        [...own().querySelectorAll("button")].find(button=>button.textContent==="Open terminal").click();await wait(()=>document.getElementById("direct-ssh-host")?.value==="192.0.2.55","fresh retained SSH handoff");await wait(()=>document.querySelector(".trust-card"),"retained SSH trust boundary");assert([...document.querySelectorAll("button")].find(button=>button.textContent==="Trust").disabled&&guestSshPreparations===1,"Retained SSH skipped trust or used stale address");button("Machines");await pause();
         [...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>releaseEnvironmentRead,"deferred environment read");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline retained registry after disconnect");await wait(()=>panel()?.querySelectorAll("article").length===2,"retained rows offline again");releaseEnvironmentRead();await pause();assert(!own().textContent.includes("Proxmox power: running")&&[...own().querySelectorAll("button")].every(button=>button.disabled),"Late read crossed disconnected scope");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Retained environments React/WebKit ${innerWidth}px: offline definition/proof, server scope, history-clear survival, identity mismatch/unavailable invalidation, fresh SSH trust boundary and stale disconnected reply pass.`});return;
       }
       if (planScenario) {
@@ -1112,24 +1116,24 @@
       await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("before-work"), "scoped snapshot list");
       await capture("snapshots");
       assert(document.querySelector(".direct-snapshots").textContent.includes("may be incomplete"), "Incomplete snapshot state hidden");
-      assert(![...document.querySelectorAll(".direct-snapshots button")].some(button => button.textContent === "Review restoration"), "Incomplete snapshot offers restoration");
-      layout(); failSnapshots = true; button("Refresh snapshots");
+      assert(![...document.querySelectorAll(".direct-snapshots button")].some(button => button.textContent === "Restore…"), "Incomplete snapshot offers restoration");
+      layout(); failSnapshots = true; document.querySelector('.direct-snapshots [aria-label="Refresh snapshots"]').click();
       await wait(() => document.querySelector(".direct-snapshots [role=alert]"), "snapshot permission failure");
       assert(!document.querySelector(".direct-snapshots").textContent.includes("before-work"), "Failed read retained unlabelled snapshot data");
       document.querySelector(".direct-snapshots .modal-header button").click(); await wait(() => !document.querySelector(".direct-snapshots"), "snapshot list closed");
       if (restoreScenario) {
         restoreFlow = true; if (!document.querySelector(".machine-detail")) await openMachine(0); button("Snapshots");
         await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("before-work"), "restorable snapshot");
-        button("Review restoration"); await wait(() => document.querySelector("dialog.action-review[open]"), "restore review");
-        const confirm = () => [...document.querySelectorAll("dialog button")].find(button => button.textContent === "Restore machine 201");
+        button("Restore…"); await wait(() => document.querySelector("dialog.action-review[open]"), "restore review");
+        const confirm = () => [...document.querySelectorAll("dialog.action-review button")].find(button => button.textContent === "Restore");
         assert(confirm().disabled && confirmations === 0, "Restore skipped loss consent");
         const restoreReview = document.querySelector("dialog.action-review"); assert(restoreReview.textContent.includes("before-work") && restoreReview.textContent.includes("will be lost"), "Restore review lost target/warning");
         document.getElementById("direct-restore-consent").click(); await pause(); assert(!confirm().disabled, "Loss consent did not enable restore");
         layout(); button("Cancel"); await wait(() => !document.querySelector("dialog.action-review[open]"), "cancelled restore");
         assert(confirmations === 0, "Cancelled restore submitted");
-        button("Review restoration"); await wait(() => document.querySelector("dialog.action-review[open]"), "new restore review");
+        button("Restore…"); await wait(() => document.querySelector("dialog.action-review[open]"), "new restore review");
         assert(confirm().disabled && !document.getElementById("direct-restore-consent").checked, "Restore consent leaked across reviews");
-        document.getElementById("direct-restore-consent").click(); await pause(); button("Restore machine 201");
+        document.getElementById("direct-restore-consent").click(); await pause(); confirm().click();
         await wait(() => document.querySelector(".direct-actions .direct-operation")?.textContent.includes("succeeded"), "restore task completion");
         assert(confirmations === 1 && document.querySelector(".direct-actions").textContent.includes("not independently verified"), "Restore replayed or overstated guest verification");
         layout(); window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Direct restore React/WebKit ${innerWidth}px: exact review, independent/reset loss consent, cancellation, single submission, explicit guest verification limit and layout pass.` }); return;
@@ -1137,19 +1141,26 @@
       if (snapshotScenario) {
         snapshotCreation = true; if (!document.querySelector(".machine-detail")) await openMachine(0); button("Snapshots");
         await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("No snapshots returned"), "creation snapshot list");
+        assert(!document.getElementById("direct-snapshot-name"), "Snapshot list mixed with its creation form");
+        button("New snapshot"); await wait(() => document.getElementById("direct-snapshot-name"), "snapshot form");
         input("direct-snapshot-name", "new-work");
         const description = document.getElementById("direct-snapshot-description");
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(description, "Work save"); description.dispatchEvent(new Event("input", { bubbles: true }));
-        await pause(); button("Review snapshot creation");
+        await capture("snapshot-form"); button("Next");
         await wait(() => document.querySelector("dialog.action-review[open]"), "snapshot review");
         assert(confirmations === 0, "Snapshot submitted before consent");
         const snapshotReview = document.querySelector("dialog.action-review"); assert(snapshotReview.textContent.includes("new-work") && snapshotReview.textContent.includes("independent backup"), "Snapshot review lost name/limitations");
-        layout(); button("Cancel"); await wait(() => !document.querySelector("dialog.action-review[open]"), "cancelled snapshot review");
+        { const [cancel, create] = [...document.querySelectorAll("dialog.action-review .direct-confirm-buttons button")].map(node => node.getBoundingClientRect());
+          assert(innerWidth > 760 || (create.top < cancel.top && Math.abs(create.left - cancel.left) < 1 && Math.abs(create.width - cancel.width) < 1), "Snapshot review actions misaligned or Cancel on top"); }
+        layout(); await capture("snapshot-review"); button("Cancel"); await wait(() => !document.querySelector("dialog.action-review[open]"), "cancelled snapshot review");
         assert(confirmations === 0, "Snapshot cancellation submitted");
-        button("Review snapshot creation"); await wait(() => document.querySelector("dialog.action-review[open]"), "second snapshot review");
-        button("Create snapshot of machine 201");
-        await wait(() => document.querySelector(".direct-actions .direct-operation")?.textContent.includes("succeeded"), "snapshot completion");
-        await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("new-work"), "snapshot list refreshed after success");
+        await wait(() => document.getElementById("direct-snapshot-name")?.value === "new-work", "cancelled review returns to the filled form");
+        button("Next"); await wait(() => document.querySelector("dialog.action-review[open]"), "second snapshot review");
+        [...document.querySelectorAll("dialog.action-review button")].find(button => button.textContent === "Create snapshot").click();
+        await wait(() => document.querySelector(".snapshot-outcome")?.textContent.includes("Snapshot created"), "explicit snapshot result");
+        assert(document.querySelector(".snapshot-outcome").textContent.includes("new-work") && !document.getElementById("direct-snapshot-name"), "Result screen lost the name or kept the form");
+        layout(); await capture("snapshot-result"); button("Done");
+        await wait(() => document.querySelector(".direct-snapshots .just-created")?.textContent.includes("new-work"), "snapshot list highlights the new snapshot");
         assert(confirmations === 1, "Snapshot submitted multiple times"); layout();
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Direct snapshot React/WebKit ${innerWidth}px: exact review, cancellation, single confirmation, task completion, refreshed list and layout pass.` }); return;
       }
@@ -1181,7 +1192,7 @@
         assert(confirmations === 0, "Cancelling submitted an action");
         button("Shut down"); await wait(() => document.querySelector("dialog[open]"), "second review");
         setVisibility("hidden");
-        button("Shut down machine 201");
+        [...document.querySelectorAll("dialog.action-review button")].find(button => button.textContent === "Shut down").click();
         await wait(() => !document.querySelector("dialog[open]"), "submitted dialog closed");
         await new Promise(resolve => setTimeout(resolve, 2800));
         assert(taskReads === 0, "Polled a task while the app was hidden");

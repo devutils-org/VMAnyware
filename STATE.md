@@ -291,6 +291,17 @@ Cleanup: template destroyed, token removed then user deleted (token removal
 alone leaves orphan token ACLs; the user deletion right after cleared them),
 roles and image files removed; user.cfg grep clean; qm list shows only VM 100.
 
+Button and sheet pass (2026-12-20, after the field test): action groups now
+stack full width on the phone with the act on top (a global `button + button`
+margin had offset second buttons); shorter labels (Unlock, Create key, Save,
+Forget, Trust, Create snapshot, Restore…); public key with Copy in its heading
+and a labelled device fingerprint; host key fingerprint in its own labelled
+block, "Check again" secondary; terminal Copy/Paste/^C/Disconnect as icon
+buttons above the terminal; Snapshots sheet split into list, form and an
+explicit result screen (highlighted on return). WebKit 47/47 at 390 px plus
+affected scenarios at 1440 px; installed on the iPhone, not yet seen by owner.
+Remaining from the list below: the guide fixes and the stepped creation sheet.
+
 Backlog from that test, to do after it ends (owner asked to wait):
 - Guide: show the values used above each command; validate the machine range
   (template outside it, cap its size, list existing VMs in it first); add a

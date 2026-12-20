@@ -118,26 +118,31 @@ export function SshTerminal({ id, account }: { id: string; account: string }) {
   }
   return <div>
     <h3>SSH terminal · {account}</h3>
-    <p role="status">{status}</p>
+    {/* Controls sit above the terminal so the tab bar can never cover them. */}
+    <div className="terminal-toolbar">
+      <p role="status">{status}</p>
+      <div className="terminal-tools">
+        <button type="button" className="icon" onClick={() => void copy()} aria-label={copied === "selection" ? t("Copied selection") : copied === "screen" ? t("Copied screen") : t("Copy")} title={t("Copy")}><Icon name={copied ? "check" : "copy"} /></button>
+        <button type="button" className="icon" disabled={closed} onClick={() => void paste()} aria-label={t("Paste")} title={t("Paste")}><Icon name="paste" /></button>
+        {!androidInput && <>
+          <button type="button" className="terminal-key" disabled={closed} onClick={() => transport.current?.write(new Uint8Array([3]))} aria-label={t("Send Ctrl-C")} title={t("Send Ctrl-C")}>^C</button>
+          <button type="button" className="icon danger" disabled={closed} onClick={disconnect} aria-label={t("Disconnect")} title={t("Disconnect")}><Icon name="disconnect" /></button>
+        </>}
+      </div>
+    </div>
+    <span className="sr-only" aria-live="polite">{copied === "selection" ? t("Copied selection") : copied === "screen" ? t("Copied screen") : ""}</span>
     {error && <p role="alert" className="error">{error}</p>}
     <div className="ssh-terminal" aria-label={`SSH terminal for ${account}`}>
       {/* Fit against the usable content box, excluding the frame's border/padding. */}
       <div ref={container} className="ssh-terminal-viewport" />
     </div>
-    <div className="terminal-clipboard">
-      <button type="button" onClick={() => void copy()} aria-live="polite"><Icon name={copied ? "check" : "copy"} />{copied === "selection" ? t("Copied selection") : copied === "screen" ? t("Copied screen") : "Copy"}</button>
-      <button type="button" disabled={closed} onClick={() => void paste()}><Icon name="paste" />{t("Paste")}</button>
-    </div>
     {pasteOpen && <form className="terminal-paste" onSubmit={event => { event.preventDefault(); sendPaste(pasteText); setPasteText(""); setPasteOpen(false); }}>
       <label htmlFor={`paste-${id}`}>{t("Paste text here, then send it to the terminal")}</label>
       <textarea id={`paste-${id}`} value={pasteText} onChange={event => setPasteText(event.target.value)} rows={3} autoFocus autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-      <div className="connection-fields"><button type="submit" className="primary" disabled={!pasteText || closed}>{t("Send to terminal")}</button><button type="button" onClick={() => { setPasteText(""); setPasteOpen(false); }}>{t("Cancel")}</button></div>
+      <div className="connection-fields"><button type="submit" className="primary" disabled={!pasteText || closed}>{t("Send")}</button><button type="button" onClick={() => { setPasteText(""); setPasteOpen(false); }}>{t("Cancel")}</button></div>
     </form>}
     {clipboardError && <p role="alert" className="error">{clipboardError}</p>}
-    {androidInput ? <MobileTerminalInput disabled={closed} send={bytes => transport.current?.write(bytes)} disconnect={disconnect} /> : <div className="connection-fields">
-      <button type="button" disabled={closed} onClick={() => transport.current?.write(new Uint8Array([3]))}>{t("Send Ctrl-C")}</button>
-      <button type="button" disabled={closed} onClick={disconnect}>{t("Disconnect")}</button>
-    </div>}
+    {androidInput && <MobileTerminalInput disabled={closed} send={bytes => transport.current?.write(bytes)} disconnect={disconnect} />}
     {closed && <p className="hint">{t("Session ended. Open a new one from the machine's Console.")}</p>}
   </div>;
 }
