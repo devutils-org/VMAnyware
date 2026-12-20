@@ -10,6 +10,7 @@ import type { ConsoleTarget } from "./Console";
 import type { GuestNetwork } from "./CreationGuestNetwork";
 import { when } from "./time";
 import { Modal, ModalHeader } from "./Modal";
+import { ENVIRONMENTS_CHANGED } from "./DirectActions";
 
 type Observation = { kind: "owned" | "identity_mismatch" | "not_visible" | "unavailable"; power: string | null; configurationChanged: boolean | null; locked: boolean | null; observedAt: number };
 type Environment = { recreatedFrom?: RecreationSource | null; origin?: "provisioned" | "incomplete_cleanup"; recreation?: Mapping | null; deletionAttempt?: DeletionAttempt | null; deletion?: DeletionReview | null; instanceId: string; operationId: string; endpoint: string; target: { node: string; vmid: number }; name: string; definitionHash: string; canonicalYaml: string; planHash: string; guestUser: string; provisioned: { network: GuestNetwork; observedAt: number } | null; observation: Observation | null };
@@ -85,10 +86,10 @@ export function DirectEnvironments({ native, connectionId = null, endpoint = nul
             {busy && !record.deletion && <p role="status">Checking that this instance can be deleted…</p>}
             {error && <div role="alert" className="error"><p>{error}</p><p>Nothing was changed. Fix the problem above, for example shut the machine down, then review again.</p></div>}
             {record.deletion && <DeletionReviewDetails review={record.deletion} />}
-            {record.deletion && <DeletionExecution key={`${key(record)}.${connectionId}.review`} record={record} connectionId={connected ? connectionId : null} onBusy={setBusy} onUpdate={result => setRecords(previous => previous.map(item => key(item) === key(result) ? result : item))} />}
+            {record.deletion && <DeletionExecution key={`${key(record)}.${connectionId}.review`} record={record} connectionId={connected ? connectionId : null} onBusy={setBusy} onUpdate={result => { setRecords(previous => previous.map(item => key(item) === key(result) ? result : item)); window.dispatchEvent(new Event(ENVIRONMENTS_CHANGED)); }} />}
           </Modal>}
           {record.deletion && !record.deletionAttempt && deleting !== key(record) && <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => setDeleting(key(record))}>Open the deletion review</button>}
-          {record.deletionAttempt && <DeletionExecution key={`${key(record)}.${connectionId}`} record={record} connectionId={connected ? connectionId : null} onBusy={setBusy} onUpdate={result => setRecords(previous => previous.map(item => key(item) === key(result) ? result : item))} />}
+          {record.deletionAttempt && <DeletionExecution key={`${key(record)}.${connectionId}`} record={record} connectionId={connected ? connectionId : null} onBusy={setBusy} onUpdate={result => { setRecords(previous => previous.map(item => key(item) === key(result) ? result : item)); window.dispatchEvent(new Event(ENVIRONMENTS_CHANGED)); }} />}
           {record.recreation && onRecreate && <button type="button" disabled={busy || !connected || record.deletionAttempt?.phase !== "deleted"} onClick={() => onRecreate({ instanceId: record.instanceId, mapping: record.recreation! })}>Plan a new instance from this definition</button>}
           <details><summary>Saved definition and instance identity</summary>
             <p className="mono">Instance {record.instanceId}<br />Definition SHA-256 {record.definitionHash}<br />Plan SHA-256 {record.planHash}<br />Original operation {record.operationId}</p>

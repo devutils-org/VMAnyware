@@ -798,6 +798,7 @@
 
             assert(actionRecord.creation.instanceId==="d".repeat(32)&&actionRecord.phase==="review"&&confirmations===0&&!actionRecord.firstStart&&!actionRecord.provisioned&&retainedRows[0].deletionAttempt.phase==="deleted","Recreation reused old instance/evidence or sent clone implicitly");layout();
           }
+          await wait(()=>document.querySelector(".direct-actions .deletions")?.textContent.includes("deleted"),"deletion listed in Activity");
           button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline retired environment");await wait(()=>own()?.textContent.includes("Instance deleted and retired"),"retirement retained offline");assert([...own().querySelectorAll("button")].every(b=>b.disabled)&&deletionDispatches===1,"Offline retirement enabled remote actions");layout();
           window.webkit.messageHandlers.result.postMessage({ok:true,message:`${recreationScenario?"Recreation lineage":"Deletion execution"} ${deletionLost?"lost":"normal"} React/WebKit ${innerWidth}px: exact consent, single pending dispatch, lifecycle polling, task attachment, independent proof and offline retained definition pass.`});return;
         }

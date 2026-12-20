@@ -254,7 +254,7 @@ export function DirectWorkspace({ native, visible = true }: { native: boolean; v
       </div></section>
       {snapshotTarget && <DirectSnapshots key={`${inventory.connectionId}.${snapshotTarget.node}.${snapshotTarget.type}.${snapshotTarget.vmid}`} connectionId={inventory.connectionId} target={snapshotTarget} machineName={inventory.machines.find(machine => machine.node === snapshotTarget.node && machine.vmid === snapshotTarget.vmid)?.name} onClose={() => setSnapshotTarget(null)} onCreate={setDirectActionRequest} disabled={busy || powerRequest !== null} revision={snapshotRevision} />}
       <div className="workspace-records"><DirectEnvironments native={native} connectionId={inventory.connectionId} endpoint={inventory.endpoint} onRecreate={value => { setRecreation(value); setShowCreationResources(true); }} />
-      <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} request={powerRequest} onClose={() => setDirectActionRequest(null)} onSettled={() => { refreshAfterAction(); setSnapshotRevision(value => value + 1); }} /></div>
+      <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} endpoint={inventory.endpoint} request={powerRequest} onClose={() => setDirectActionRequest(null)} onSettled={() => { refreshAfterAction(); setSnapshotRevision(value => value + 1); }} /></div>
     </main>
   </div></div>;
 }

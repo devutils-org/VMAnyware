@@ -28,8 +28,13 @@ const sections = [
 ] as const;
 const actionLabel = (action: Operation["action"]) => action === "create" ? "Create environment" : action === "start" ? "Start" : action === "snapshot" ? "Create snapshot of" : action === "restore" ? "Restore" : "Shut down";
 
-export function DirectActions({ connectionId, request, onClose, onSettled }: { connectionId: number; request: DirectActionRequest | null; onClose: () => void; onSettled: () => void }) {
+/** A deletion recorded with its managed environment, shown read-only in Activity. */
+type Deletion = { instanceId: string; endpoint: string; name: string; target: { node: string; vmid: number }; deletionAttempt?: { id: string; phase: string; submittedAt: number; retiredAt: number | null; note: string } | null };
+export const ENVIRONMENTS_CHANGED = "vmanyware-environments-changed";
+
+export function DirectActions({ connectionId, endpoint, request, onClose, onSettled }: { connectionId: number; endpoint: string; request: DirectActionRequest | null; onClose: () => void; onSettled: () => void }) {
   const [operations, setOperations] = useState<Operation[]>([]), [review, setReview] = useState<Operation | null>(null);
+  const [deletions, setDeletions] = useState<Deletion[]>([]);
   const [working, setWorking] = useState(false), [error, setError] = useState("");
   const [lossAccepted, setLossAccepted] = useState(false);
   const [clearConfirmed, setClearConfirmed] = useState(false);
@@ -59,7 +64,19 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
     setOperations(previous => [operation, ...previous.filter(item => item.id !== operation.id)].sort((a, b) => b.createdAt - a.createdAt));
   }
   useRefreshListener(() => loadHistory());
+  async function loadDeletions() {
+    try {
+      const records = await invoke<Deletion[]>("list_local_proxmox_environments");
+      setDeletions(records.filter(record => record.endpoint === endpoint && record.deletionAttempt).sort((a, b) => b.deletionAttempt!.submittedAt - a.deletionAttempt!.submittedAt));
+    } catch { /* Managed environments shows its own read error. */ }
+  }
+  useEffect(() => {
+    const changed = () => void loadDeletions();
+    window.addEventListener(ENVIRONMENTS_CHANGED, changed);
+    return () => window.removeEventListener(ENVIRONMENTS_CHANGED, changed);
+  }, [endpoint]);
   async function loadHistory() {
+    void loadDeletions();
     const current = epoch.current;
     try {
       const saved = await invoke<Operation[]>("list_proxmox_actions", { connectionId });
@@ -216,7 +233,7 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
     <div className="panel-body"><p className="section-description">Track actions requested from this device: creation, power changes and snapshots. Unfinished actions stay here so you can check their outcome.</p>
       {working && !review && <p role="status">Preparing or updating the action…</p>}
       {error && <p role="alert" className="error">{error}</p>}
-      {!operations.length && <p>No recorded actions for this Proxmox server on this device.</p>}
+      {!operations.length && !deletions.length && <p>No recorded actions for this Proxmox server on this device.</p>}
       {sections.map(section => {
         const items = groups[section.key], shown = section.key === "done" ? items.slice(0, historyLimit) : items;
         if (!items.length) return null;
@@ -228,6 +245,19 @@ export function DirectActions({ connectionId, request, onClose, onSettled }: { c
           {section.key === "done" && items.length > shown.length && <button type="button" className="activity-more" onClick={() => setHistoryLimit(limit => limit + HISTORY_PAGE)}>Show {Math.min(HISTORY_PAGE, items.length - shown.length)} more</button>}
         </section>;
       })}
+      {deletions.length > 0 && <section className="activity-section deletions" aria-label="Deletions">
+        <h3 className="activity-section-title">Deletions<span className="chip">{deletions.length}</span></h3>
+        {deletions.map(record => { const attempt = record.deletionAttempt!; return <details className="direct-operation compact" key={attempt.id}>
+          <summary><span className="activity-summary-title">Delete {record.name || `machine ${record.target.vmid}`}</span>
+            <span className={`chip state ${attempt.phase === "deleted" ? "succeeded" : attempt.phase}`}>{attempt.phase === "deleted" ? "deleted" : attempt.phase}</span>
+            <span className="activity-summary-meta mono">{record.target.vmid} · {new Date(attempt.submittedAt * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span></summary>
+          <p>Requested {when(attempt.submittedAt)}.</p>
+          <p className="mono">{record.target.node} · {record.target.vmid}</p>
+          <p>{attempt.note}</p>
+          {attempt.retiredAt && <p>Absence verified {when(attempt.retiredAt)}.</p>}
+          <p className="hint">Follow or recover this deletion from Managed environments. Its definition stays saved there for recreation.</p>
+        </details>; })}
+      </section>}
       {operations.some(terminal) && <DialogButton label="Clear history" title="Clear completed history?" detail="On this device, for this server" disabled={working}>{close => <form className="stack" onSubmit={event => void clearHistory(event).then(done => { if (done) close(); })}>
         <label className="check"><input type="checkbox" checked={clearConfirmed} onChange={event => setClearConfirmed(event.target.checked)} disabled={working} />Clear provisioned, completed, failed, cancelled and acknowledged records for this server from this device, while saved environments and their original definitions remain retained. Unfinished actions and all dispatched incomplete creations, including failed or acknowledged ones, will be kept for recovery.</label>
         {error && <p role="alert" className="error">{error}</p>}
