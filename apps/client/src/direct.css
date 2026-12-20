@@ -582,3 +582,25 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .direct-app .connect-screen.direct-workspace { padding-top: var(--page-top); }
 }
 @media (min-width: 761px) { .direct-app .connect-screen.direct-workspace { padding-top: 36px; } }
+
+/* Setup guide: an entry on the connect card and in Settings, the guide in a sheet. */
+.direct-app .guide-button { width: 100%; justify-content: flex-start; gap: 10px; min-height: 48px; color: var(--accent); background: transparent; border-color: var(--accent-border, var(--line-strong)); }
+.direct-app .connect-card .guide-button { margin: 4px 0 8px; }
+.setup-guide .guide-intro { margin: 0 0 18px; color: var(--soft); }
+.setup-guide .guide-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 24px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; }
+.setup-guide .guide-values legend { padding: 0 6px; font-weight: 600; color: var(--fg); }
+.setup-guide .guide-values .field:first-of-type { grid-column: 1 / -1; }
+.setup-guide .guide-values label { display: block; margin-bottom: 6px; font-size: 13px; color: var(--soft); }
+.setup-guide .guide-steps { display: grid; gap: 28px; margin: 0; padding: 0; list-style: none; }
+.setup-guide .guide-steps > li { display: grid; gap: 10px; }
+.setup-guide .guide-steps h3 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 17px; }
+.setup-guide .guide-number { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--surface-2, #ffffff12); font-size: 14px; font-variant-numeric: tabular-nums; color: var(--fg); }
+.setup-guide li.done .guide-number { background: var(--running); color: #06140d; }
+.setup-guide .guide-steps p { margin: 0; line-height: 1.55; }
+.setup-guide .guide-code { position: relative; border: 1px solid var(--line); border-radius: 12px; background: var(--field-bg, #0d0e12); overflow: hidden; }
+.setup-guide .guide-code pre { margin: 0; padding: 14px 14px 8px; max-height: 260px; overflow: auto; font: 12px/1.6 var(--mono); white-space: pre; -webkit-overflow-scrolling: touch; }
+.setup-guide .guide-code button { width: 100%; min-height: 44px; justify-content: center; gap: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--accent); }
+.setup-guide .guide-done { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; color: var(--soft); }
+.setup-guide .actions-row { margin-top: 24px; }
+.setup-guide .actions-row .primary { width: 100%; justify-content: center; }
+@media (max-width: 760px) { .setup-guide .guide-values { gap: 10px; padding: 14px; } }

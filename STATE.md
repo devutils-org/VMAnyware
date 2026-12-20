@@ -273,6 +273,12 @@ machine screen; template rows restored. 47/47 WebKit scenarios before the last
 two commits, targeted scenarios after. Not yet installed on the iPhone (device
 unreachable): install the latest commit by cable (also check the bare connect-screen logo), then check the edge swipe on device.
 
+In-app Proxmox setup guide (ADR 0148): sheet from the connect card and Settings,
+nine steps with commands filled from the tester's values and copy buttons,
+progress kept on the device. WebKit credentials scenario covers opening, value
+substitution, character stripping, progress and closing. Not yet followed by a
+beta tester.
+
 Next task: translate the creation, provisioning and deletion flows and shorten
 their copy, then a French device check.
 

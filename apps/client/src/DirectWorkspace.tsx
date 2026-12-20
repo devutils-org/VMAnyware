@@ -7,6 +7,7 @@ import type { View } from "./views";
 import { useRefreshListener } from "./pullRefresh";
 import { invoke } from "@tauri-apps/api/core";
 import { BrandMark } from "./BrandMark";
+import { SetupGuideButton } from "./SetupGuide";
 import { Icon } from "./icons";
 import "./direct.css";
 import { DirectActions, type DirectActionRequest } from "./DirectActions";
@@ -190,6 +191,7 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
     <form className="connect-card" onSubmit={connect} aria-busy={busy}>
       <h1>{t("Connect to Proxmox")}</h1>
       <p>{t("Enter your server details to see your machines.")}</p>
+      <SetupGuideButton className="connection-help" label={t("First time? Set up your Proxmox server")} />
       <label htmlFor="pve-url">{t("Proxmox address")}</label>
       <input id="pve-url" type="url" inputMode="url" value={endpoint} onChange={event => setEndpoint(event.target.value)} placeholder="https://pve.example.com:8006" required disabled={busy} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="pve-url-hint" />
       <p className="hint" id="pve-url-hint">{t("The HTTPS address of Proxmox itself, usually on port 8006.")}</p>
@@ -201,7 +203,6 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
         <p className="hint">{canStoreToken ? t("Unless you choose secure storage below, the secret is kept only for this connection.") : t("The token secret is kept only for this connection. It is not saved on this device.")}</p>
       </>}
       {usingSavedToken && <p className="hint">{t("The app will read the token from secure storage. Uncheck this option to enter another token.")}</p>}
-      <details className="connection-help"><summary>{t("Where do I find my API token?")}</summary><p className="hint">{t("In the Proxmox web interface, open Datacenter → Permissions → API Tokens. Use the full token ID (user@realm!token-name) and its secret. The token's permissions determine which machines and actions you can access.")}</p></details>
       <details open={saved?.caPem ? true : undefined}>
         <summary>{t("Private certificate authority")}</summary>
         <label htmlFor="pve-ca">{t("Trusted public CA certificate (PEM)")}</label>
@@ -295,6 +296,7 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
           <ServerSummary nodes={inventory.nodes} />
           <button type="button" className="danger" onClick={disconnect}><Icon name="disconnect" />{t("Disconnect")}</button>
         </> : <><p>{t("Not connected.")}</p>{goToMachines}</>}
+        <SetupGuideButton />
       </div></section>
       {settings}
     </main>

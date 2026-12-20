@@ -514,6 +514,18 @@
         button("Machines"); await pause(); }
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); await pause();
       await capture("connection");
+      { button("First time? Set up your Proxmox server"); await wait(() => document.querySelector("dialog.setup-guide[open]"), "setup guide");
+        const guide = document.querySelector("dialog.setup-guide"), user = [...guide.querySelectorAll("input")].find(input => input.value === "vmanyware") ?? guide.querySelectorAll(".guide-values input")[1];
+        const set = (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); };
+        set(user, "al ice;$(x)"); await pause();
+        assert(user.value === "alicex" && guide.textContent.includes("alicex@pve!iphone") && !guide.textContent.includes("$(x)"), "Guide commands did not follow the user name, or kept shell characters");
+        assert(guide.querySelectorAll(".guide-code button").length >= 8, "Guide steps lost their copy buttons");
+        guide.querySelector(".guide-done input").click(); await pause();
+        assert(guide.querySelector(".modal-header p").textContent.includes("1 of 9"), "Guide progress did not count a done step");
+        layout(); await capture("setup-guide");
+        guide.querySelectorAll(".guide-steps > li")[4].scrollIntoView(); await pause(); await capture("setup-guide-grants");
+        set(user, "vmanyware"); guide.querySelector(".guide-done input").click(); await pause();
+        button("Close guide"); await wait(() => !document.querySelector("dialog.setup-guide"), "guide closed"); }
       if(environmentsScenario){await wait(()=>document.querySelector(".direct-environments")?.textContent.includes("kernel-lab"),"offline retained environment");const rows=document.querySelectorAll(".direct-environments article");assert(rows.length===2&&[...rows[0].querySelectorAll("button")].every(button=>button.disabled)&&connections===0,"Offline registry required provider or allowed remote action");rows[0].querySelector("details").open=true;assert(rows[0].textContent.includes("192.0.2.41")&&rows[0].textContent.includes("apiVersion: vmanyware.dev/v1"),"Offline registry lost definition/proof");layout();}
       button("Terminal"); await wait(() => document.getElementById("direct-ssh-host"), "standalone SSH form");
       if (authScenario) {
