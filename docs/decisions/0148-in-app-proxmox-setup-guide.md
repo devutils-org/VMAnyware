@@ -39,3 +39,14 @@ Guide text is written in English and French in the component rather than as
 - The template script pins Debian build 20261209-2687 and its SHA-512; a newer
   build means updating both together.
 - Not yet followed end to end by someone other than the owner.
+
+## Field test follow-up (2026-12-20)
+
+A run on a server reset to zero passed every step. Changes from it: each step
+shows the values its commands use; the grants and rights check stay hidden
+while the machine range is invalid (template inside the range, more than 20
+numbers, numbers below 100); the grants step first lists machines already
+using range numbers; the token-secret note names the `value` row; the last
+step explains device versus host key fingerprints; an optional "Remove access"
+step removes the token before the user, because deleting the user first leaves
+token ACLs in `/etc/pve/user.cfg` that revive when a token of that name returns.

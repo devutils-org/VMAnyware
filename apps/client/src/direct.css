@@ -661,3 +661,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .outcome-mark, .snapshot-item.just-created { animation: none; }
   .outcome-mark.pending { animation: spin 2.4s linear infinite; }
 }
+
+/* ---------- setup guide: values behind each command, range problems ---------- */
+.setup-guide .guide-uses { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
+.setup-guide .guide-uses > div { display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: #ffffff06; font-size: 12px; }
+.setup-guide .guide-uses dt { color: var(--muted); }
+.setup-guide .guide-uses dd { margin: 0; color: var(--fg); font-family: var(--mono); }
+.setup-guide .guide-problems { grid-column: 1 / -1; padding: 12px 14px; border: 1px solid #ec8a7360; border-radius: var(--radius-control); background: #ec8a730f; }
+.setup-guide .guide-problems p { margin: 0; color: var(--danger); font-size: 13px; }
+.setup-guide .guide-problems p + p { margin-top: 6px; }

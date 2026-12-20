@@ -300,7 +300,8 @@ block, "Check again" secondary; terminal Copy/Paste/^C/Disconnect as icon
 buttons above the terminal; Snapshots sheet split into list, form and an
 explicit result screen (highlighted on return). WebKit 47/47 at 390 px plus
 affected scenarios at 1440 px; installed on the iPhone, not yet seen by owner.
-Remaining from the list below: the guide fixes and the stepped creation sheet.
+Guide fixes from the list below done too (ADR 0148 follow-up). Remaining: the
+stepped creation sheet.
 
 Backlog from that test, to do after it ends (owner asked to wait):
 - Guide: show the values used above each command; validate the machine range

@@ -524,6 +524,17 @@
         assert(guide.querySelector(".modal-header p").textContent.includes("1 of 9"), "Guide progress did not count a done step");
         layout(); await capture("setup-guide");
         guide.querySelectorAll(".guide-steps > li")[4].scrollIntoView(); await pause(); await capture("setup-guide-grants");
+        const inputs = guide.querySelectorAll(".guide-values input"), template = inputs[5], last = inputs[7];
+        const grants = () => guide.querySelectorAll(".guide-steps > li")[4];
+        assert(grants().querySelector(".guide-uses")?.textContent.includes("9001–9010") && grants().querySelectorAll(".guide-code").length === 2, "Grants step hides its values or its range check");
+        set(template, "9005"); await pause();
+        assert(guide.querySelector(".guide-problems")?.textContent.includes("outside the machine range") && !grants().querySelector(".guide-code"), "Template inside the range still shows grant commands");
+        set(template, "9000"); set(last, "9103"); await pause();
+        assert(guide.querySelector(".guide-problems")?.textContent.includes("20 numbers") && !grants().querySelector(".guide-code"), "Oversized range still shows grant commands");
+        set(last, "9010"); await pause();
+        assert(!guide.querySelector(".guide-problems") && grants().querySelector(".guide-code"), "Valid range still blocked");
+        const removal = [...guide.querySelectorAll(".guide-steps > li")].at(-1).textContent;
+        assert(removal.indexOf("token remove") < removal.indexOf("user delete") && removal.includes("|| echo clean"), "Removal step lost its token-first order");
         set(user, "vmanyware"); guide.querySelector(".guide-done input").click(); await pause();
         button("Close guide"); await wait(() => !document.querySelector("dialog.setup-guide"), "guide closed"); }
       if(environmentsScenario){await wait(()=>document.querySelector(".direct-environments")?.textContent.includes("kernel-lab"),"offline retained environment");const rows=document.querySelectorAll(".direct-environments article");assert(rows.length===2&&[...rows[0].querySelectorAll("button")].every(button=>button.disabled)&&connections===0,"Offline registry required provider or allowed remote action");rows[0].querySelector("details").open=true;assert(rows[0].textContent.includes("192.0.2.41")&&rows[0].textContent.includes("apiVersion: vmanyware.dev/v1"),"Offline registry lost definition/proof");layout();}

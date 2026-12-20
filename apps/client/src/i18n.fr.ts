@@ -402,4 +402,11 @@ export const FR: Record<string, string> = {
   "Snapshot created": "Snapshot créé",
   "Snapshot not created": "Snapshot non créé",
   "Try again": "Réessayer",
+  "Fill in the template and the machine numbers.": "Renseignez le template et les numéros de machine.",
+  "Machine numbers start at 100 in Proxmox.": "Les numéros de machine commencent à 100 dans Proxmox.",
+  "The last machine number must not be lower than the first.": "Le dernier numéro de machine ne doit pas être inférieur au premier.",
+  "Keep the range to {max} numbers at most: it grants rights over each of them.": "Limitez la plage à {max} numéros au plus : elle donne des droits sur chacun d'eux.",
+  "The template number must be outside the machine range, or the app could change or delete the template.": "Le numéro du template doit être hors de la plage de machines, sinon l'app pourrait modifier ou supprimer le template.",
+  "Fix the values above first: these commands are hidden until the machine range is valid.": "Corrigez d'abord les valeurs ci-dessus : ces commandes restent masquées tant que la plage de machines n'est pas valide.",
+  "Machine range": "Plage de machines",
 };
