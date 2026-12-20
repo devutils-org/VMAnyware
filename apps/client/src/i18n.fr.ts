@@ -339,4 +339,21 @@ export const FR: Record<string, string> = {
   "Task details": "Détails de la tâche",
   "Find the task for this machine and action in Proxmox.": "Retrouvez la tâche de cette machine et de cette action dans Proxmox.",
   "Available space unknown": "Espace disponible inconnu",
+
+  // Activity statuses
+  "Review": "À vérifier",
+  "Submitting": "Envoi",
+  "Submitted": "Envoyé",
+  "Cloned": "Cloné",
+  "Resources configured": "Ressources configurées",
+  "Disk configured": "Disque configuré",
+  "Cloud init configured": "Cloud-init configuré",
+  "Provisioned": "Provisionné",
+  "Succeeded": "Réussi",
+  "Failed": "Échec",
+  "Uncertain": "Incertain",
+  "Cancelled": "Annulé",
+  "Acknowledged": "Pris en compte",
+  "Deleted": "Supprimé",
+  "Interrupted": "Interrompu",
 };

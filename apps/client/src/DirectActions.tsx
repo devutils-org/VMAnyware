@@ -16,6 +16,9 @@ import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
 import { invoke } from "@tauri-apps/api/core";
 import { when } from "./time";
 
+/** A lifecycle phase as a short, capitalised status word. */
+const phaseLabel = (phase: string) => { const words = phase.replace(/_/g, " "); return t(words.charAt(0).toUpperCase() + words.slice(1)); };
+
 export type DirectActionRequest = { target: { node: string; vmid: number; type: "qemu" | "lxc" }; action: "start" | "shutdown" | "snapshot" | "restore"; snapshotName?: string; snapshot?: { name: string; description: string } };
 type Operation = WorkflowEvidence & ProvisioningEvidence & { packages?: PackageStage; firstStart?: FirstStartStage; cloudInit?: CloudInitStage; disk?: DiskStage; resources?: ResourceStage } & Omit<DirectActionRequest, "snapshot" | "action"> & { action: DirectActionRequest["action"] | "create"; creationConfirmed?: boolean; id: string; endpoint: string; name: string; phase: "review" | "submitting" | "running" | "cloned" | "resources_configured" | "disk_configured" | "cloud_init_configured" | "provisioned" | "succeeded" | "failed" | "uncertain" | "cancelled" | "acknowledged"; createdAt: number; expiresAt: number; upid: string | null; note: string; snapshot?: { request: { name: string; description: string }; power: string }; restore?: { snapshot: { name: string; description: string; createdAt: number } }; creation?: { canonicalYaml?: string; instanceId: string; planHash: string; inputs?: { recreationSource?: RecreationSource | null; request: { templateVmid: number } } } };
 const terminal = (operation: Operation) => ["provisioned", "succeeded", "failed", "cancelled", "acknowledged"].includes(operation.phase);
@@ -209,8 +212,7 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
   useEffect(() => () => reportPending.current(0), []);
   const summaryLine = (operation: Operation) => <>
     <span className="activity-summary-title">{actionLabel(operation.action)} {operation.name || `machine ${operation.target.vmid}`}</span>
-    <span className={`chip state ${operation.phase}`}>{operation.phase.replace(/_/g, " ")}</span>
-    <span className="activity-summary-meta mono">{operation.target.vmid} · {new Date(operation.createdAt * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
+    <span className="activity-summary-meta"><span className={`activity-status ${operation.phase}`}>{phaseLabel(operation.phase)}</span> · {new Date(operation.createdAt * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
   </>;
   const details = (operation: Operation) => <>
         <p className="mono">{operation.target.node} · {operation.target.vmid} · {when(operation.createdAt)}</p>
@@ -257,8 +259,7 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
         <h3 className="activity-section-title">{t("Deletions")}<span className="chip">{deletions.length}</span></h3>
         {deletions.map(record => { const attempt = record.deletionAttempt!; return <details className="direct-operation compact" key={attempt.id}>
           <summary><span className="activity-summary-title">{t("Delete")} {record.name || t("machine {vmid}", { vmid: record.target.vmid })}</span>
-            <span className={`chip state ${attempt.phase === "deleted" ? "succeeded" : attempt.phase}`}>{attempt.phase === "deleted" ? "deleted" : attempt.phase}</span>
-            <span className="activity-summary-meta mono">{record.target.vmid} · {new Date(attempt.submittedAt * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span></summary>
+            <span className="activity-summary-meta"><span className={`activity-status ${attempt.phase === "deleted" ? "succeeded" : attempt.phase}`}>{phaseLabel(attempt.phase)}</span> · {new Date(attempt.submittedAt * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span></summary>
           <p>{t("Requested {when}.", { when: when(attempt.submittedAt) })}</p>
           <p className="mono">{record.target.node} · {record.target.vmid}</p>
           <p>{attempt.note}</p>

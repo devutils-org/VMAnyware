@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode, type TouchEvent } from "react";
 import { Icon } from "./icons";
 import { t } from "./i18n";
 
@@ -23,7 +23,14 @@ type Props = {
 
 /** One machine: its state first, then the actions that apply to it. */
 export function MachineDetail({ machine, missing, powerDisabled, onBack, onPower, onSnapshots, environment }: Props) {
-  return <div className="machine-detail">
+  // iOS back gesture: a horizontal swipe that starts at the left screen edge.
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const start = (event: TouchEvent) => { const touch = event.touches[0]; swipe.current = touch && touch.clientX <= 28 ? { x: touch.clientX, y: touch.clientY } : null; };
+  const end = (event: TouchEvent) => {
+    const from = swipe.current, touch = event.changedTouches[0]; swipe.current = null;
+    if (from && touch && touch.clientX - from.x > 70 && Math.abs(touch.clientY - from.y) < 60) onBack();
+  };
+  return <div className="machine-detail" onTouchStart={start} onTouchEnd={end} onTouchCancel={() => { swipe.current = null; }}>
     <nav className="detail-nav"><button type="button" className="back-button" onClick={onBack}><Icon name="back" size={20} />{t("Machines")}</button></nav>
     {!machine ? <div className="empty"><h3>{t("This machine is no longer listed")}</h3>
       <p>{t("Proxmox no longer shows machine {vmid} on {node} to this token.", { vmid: missing?.vmid ?? "", node: missing?.node ?? "" })}</p></div> : <>

@@ -541,3 +541,22 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* Trailing icon actions sit on their row's centre line, glyph on the content edge. */
 .direct-app .activity-toolbar > button.icon, .direct-app .list-heading.with-action > button.icon { margin: 0 -12px 0 0; }
 .direct-actions .activity-section-title { padding-inline: 0; }
+
+/* Activity rows: title on line one, coloured status and time on line two, chevron centred on both. */
+.direct-actions .direct-operation.compact > summary { grid-template-columns: minmax(0, 1fr); gap: 4px; min-height: 64px; }
+.direct-actions .activity-summary-meta { grid-column: 1; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.activity-status { font-weight: 600; color: var(--soft); }
+.activity-status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 6px 1px 0; border-radius: 50%; background: currentColor; vertical-align: middle; }
+.activity-status.succeeded, .activity-status.provisioned, .activity-status.deleted { color: var(--running); }
+.activity-status.failed, .activity-status.interrupted { color: var(--danger); }
+.activity-status.uncertain, .activity-status.review { color: #e8c27a; }
+.activity-status.running, .activity-status.submitting, .activity-status.submitted, .activity-status.cloned, .activity-status.resources_configured, .activity-status.disk_configured, .activity-status.cloud_init_configured { color: var(--accent); }
+.activity-status.acknowledged, .activity-status.cancelled { color: var(--muted); }
+
+/* Machine screen: the back control stays reachable below the status bar. */
+.detail-nav { position: sticky; top: env(safe-area-inset-top); z-index: 5; margin: 0 0 -8px -8px; padding: 4px 0; background: linear-gradient(var(--bg, #0b0c10) 70%, transparent); }
+.direct-app .back-button { min-height: 44px; }
+@media (max-width: 760px) {
+  .direct-app .direct-workspace .main > .content { padding-top: max(12px, env(safe-area-inset-top)); }
+}
+.detail-nav { background: transparent; -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
