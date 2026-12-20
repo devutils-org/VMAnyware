@@ -302,6 +302,11 @@ Backlog from that test, to do after it ends (owner asked to wait):
   "Check again" stays primary. Snapshot review: Cancel and the confirm button
   stacked and misaligned. Terminal: Copy/Paste half under the tab bar,
   Disconnect unreachable.
+- Snapshots sheet: split the list from the creation form. "New snapshot" opens
+  its own form; after confirmation show an explicit result (created, with its
+  name and time, or the failure), then return to the list with the new snapshot
+  highlighted. Today the snapshot appears at the top while the view stays on the
+  inputs, so success looks like nothing happened.
 - Creation flow (impeccable): replace the growing single page with a stepped
   sheet (one step per screen, Back/Next, progress, summary before clone,
   provisioning on its own screen).
