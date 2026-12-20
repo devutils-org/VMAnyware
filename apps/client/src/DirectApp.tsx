@@ -26,6 +26,9 @@ const COMPACT = "(max-width: 760px)";
 export function DirectApp({ native }: { native: boolean }) {
   const [view, setView] = useState<View>("machines");
   const [pending, setPending] = useState(0);
+  // Selecting the current tab again returns it to its root screen, as on iOS.
+  const [reselected, setReselected] = useState(0);
+  const select = (id: View) => { if (id === currentView.current) setReselected(value => value + 1); setView(id); };
   const [sshDraft, setSshDraft] = useState<{ target: ConsoleTarget; revision: number } | null>(null);
   const currentView = useRef(view);
   useEffect(() => { currentView.current = view; }, [view]);
@@ -45,7 +48,7 @@ export function DirectApp({ native }: { native: boolean }) {
   useEffect(() => {
     if (!native) return;
     const listener = addPluginListener<{ id: View }>("native-tabs", "select", ({ id }) => {
-      if (TABS.some(tab => tab.id === id)) setView(id);
+      if (TABS.some(tab => tab.id === id)) select(id);
     }).catch(() => null);
     return () => { void listener.then(handle => handle?.unregister()); };
   }, [native]);
@@ -111,12 +114,12 @@ export function DirectApp({ native }: { native: boolean }) {
     </div>}
     {!fullWindow && <nav className="direct-navigation" aria-label={t("Application")}>
       <div className="navigation-brand"><BrandMark size={40} /><div>VMAnyware</div></div>
-      {TABS.map(tab => <button type="button" key={tab.id} aria-current={view === tab.id ? "page" : undefined} onClick={() => setView(tab.id)}>
+      {TABS.map(tab => <button type="button" key={tab.id} aria-current={view === tab.id ? "page" : undefined} onClick={() => select(tab.id)}>
         <Icon name={tab.icon} size={20} /><span>{tab.title}</span>{badge(tab.id) && <span className="navigation-badge" aria-label={t("{count} in progress", { count: badge(tab.id)! })}>{badge(tab.id)}</span>}
       </button>)}
     </nav>}
     <div className="direct-workspace-view" hidden={view === "terminal"}>
-      <DirectWorkspace native={native} view={view} onNavigate={setView} onPending={setPending}
+      <DirectWorkspace native={native} view={view} reselected={reselected} onNavigate={setView} onPending={setPending}
         library={view === "library" ? <LocalDefinitions native={native} /> : null}
         settings={view === "settings" ? <Keychain native={native} panel={(title, body, action) => <section className="panel"><div className="panel-header"><h2>{title}</h2>{action}</div><div className="panel-body">{body}</div></section>} /> : null} />
     </div>

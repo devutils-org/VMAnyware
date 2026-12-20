@@ -11,16 +11,18 @@ import type { GuestNetwork } from "./CreationGuestNetwork";
 import { when } from "./time";
 import { Modal, ModalHeader } from "./Modal";
 import { ENVIRONMENTS_CHANGED } from "./DirectActions";
+import { t } from "./i18n";
 
 type Observation = { kind: "owned" | "identity_mismatch" | "not_visible" | "unavailable"; power: string | null; configurationChanged: boolean | null; locked: boolean | null; observedAt: number };
 type Environment = { recreatedFrom?: RecreationSource | null; origin?: "provisioned" | "incomplete_cleanup"; recreation?: Mapping | null; deletionAttempt?: DeletionAttempt | null; deletion?: DeletionReview | null; instanceId: string; operationId: string; endpoint: string; target: { node: string; vmid: number }; name: string; definitionHash: string; canonicalYaml: string; planHash: string; guestUser: string; provisioned: { network: GuestNetwork; observedAt: number } | null; observation: Observation | null };
 const observationText = (value: Observation) => value.kind === "owned"
-  ? `Retained identity matched · Proxmox power: ${value.power}${value.locked ? " · locked" : ""}${value.configurationChanged ? " · configuration fingerprint changed" : " · configuration fingerprint matched"}`
-  : value.kind === "identity_mismatch" ? "The visible VM does not match the retained identity. Do not treat this VMID as the original instance."
-  : value.kind === "not_visible" ? "Not visible on the retained node to this token. This does not prove that the VM was deleted."
-  : "Observation unavailable. Check network, permissions and the retained target; no current state was verified.";
+  ? t("Same machine as created · Proxmox power: {power}", { power: value.power ?? "?" }) + (value.locked ? t(" · locked") : "") + (value.configurationChanged ? t(" · configuration changed since creation") : "")
+  : value.kind === "identity_mismatch" ? t("The visible VM does not match the retained identity. This ID now belongs to another machine.")
+  : value.kind === "not_visible" ? t("Not visible to this token on its node. That does not prove it was deleted.")
+  : t("Observation unavailable. Check the network and permissions.");
 
-export function DirectEnvironments({ native, connectionId = null, endpoint = null, onRecreate }: { native: boolean; connectionId?: number | null; endpoint?: string | null; onRecreate?: (value: Recreation) => void }) {
+/** Environments VMAnyware created; `only` narrows the list to one machine's record. */
+export function DirectEnvironments({ native, connectionId = null, endpoint = null, only, onRecreate }: { native: boolean; connectionId?: number | null; endpoint?: string | null; only?: { node: string; vmid: number }; onRecreate?: (value: Recreation) => void }) {
   const [records, setRecords] = useState<Environment[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState("");
   // The record whose deletion review is open in a modal.
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -61,37 +63,43 @@ export function DirectEnvironments({ native, connectionId = null, endpoint = nul
     } catch (reason) { if (epoch.current === current) setError(String(reason)); }
     finally { if (epoch.current === current && pending.current === job) { pending.current = null; setBusy(false); } }
   }
-  return <section className="panel direct-environments" aria-label="Managed environments">
-    <header className="panel-header"><h2>Managed environments</h2><button type="button" className="icon" aria-label="Refresh saved environments" title="Refresh managed environments" disabled={!native || busy} onClick={() => void load()}><Icon name="refresh" /><span className="sr-only">Refresh saved environments</span></button></header>
-    <div className="panel-body stack">
-      <p className="section-description">Instances created or retained by VMAnyware on this device. Their saved definitions let you inspect, reconnect or recreate an instance later.</p>
-      <p className="hint">These are saved records, not live status. They remain available when activity history is cleared.</p>
-      {!native && <p>Open the installed app to read saved environments.</p>}
-      {busy && <p role="status">Reading retained environment information…</p>}
-      {error && <div role="alert" className="error"><p>{error}</p><p>Previously displayed rows are saved data. No new observation was verified.</p></div>}
-      {native && !busy && !error && !records.length && <p>No environments have been retained on this device.</p>}
-      {records.map(record => {
+  // On a machine screen, only the live record of that machine on this server.
+  const shown = only ? records.filter(record => record.endpoint === endpoint && record.target.node === only.node && record.target.vmid === only.vmid && record.deletionAttempt?.phase !== "deleted") : records;
+  if (only && !shown.length && !error) return null;
+  return <section className={`direct-environments${only ? " machine-environment" : " panel"}`} aria-label={t("Managed environments")}>
+    <header className={only ? "list-heading" : "panel-header"}><h2>{only ? t("Environment") : t("Environments")}</h2>{!only && <button type="button" className="icon" title={t("Refresh")} disabled={!native || busy} onClick={() => void load()}><Icon name="refresh" /><span className="sr-only">{t("Refresh environments")}</span></button>}</header>
+    <div className={only ? "stack" : "panel-body stack"}>
+      {!only && <p className="section-description">{t("Machines VMAnyware created from a definition. A deleted one can be recreated from its saved definition.")}</p>}
+      {!native && <p>{t("Open the installed app to read saved environments.")}</p>}
+      {busy && <p role="status">{t("Reading…")}</p>}
+      {error && <div role="alert" className="error"><p>{error}</p></div>}
+      {native && !busy && !error && !records.length && <p>{t("No environments yet. Create one from Machines with +.")}</p>}
+      {shown.map(record => {
         const connected = connectionId !== null && endpoint === record.endpoint;
         return <article className="direct-operation stack" key={key(record)}>
-          <h3>{record.name}</h3><p className="mono">{record.endpoint} · {record.target.node} / {record.target.vmid}</p>
-          {record.provisioned ? <p>Provisioned at {when(record.provisioned.observedAt)}. Address then: <span className="mono">{record.provisioned.network.ipv4}</span> · user {record.guestUser}.</p> : <p>Incomplete creation retained for cleanup. Provisioning was never verified; no ready guest or usable address is claimed.</p>}
+          <header className="environment-head"><h3>{record.name}</h3>
+            <p className="mono">{record.target.node} · {record.target.vmid}{record.provisioned ? <> · {record.guestUser}@{record.provisioned.network.ipv4}</> : null}</p></header>
+          {!record.provisioned && <p>{t("Incomplete creation retained for cleanup. It was never verified as ready.")}</p>}
           {record.recreatedFrom && <RecreationLineage source={record.recreatedFrom} />}
-          {record.observation ? <div role="status"><p>{observationText(record.observation)}</p><p className="hint">Observed {when(record.observation.observedAt)}; this is a dated read, not continuous monitoring.</p></div> : <p>No current observation is available. Any retained creation evidence remains historical.</p>}
-          <div className="actions-row"><button type="button" disabled={busy || !connected || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "observe")}>Observe saved instance</button><button type="button" disabled={busy || !connected || !openSsh || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "ssh")}>Prepare SSH for saved instance</button><button type="button" disabled={busy || !connected || !!record.deletionAttempt} aria-haspopup="dialog" onClick={() => { setDeleting(key(record)); void read(record, "delete_review"); }}>Review instance deletion</button></div>
+          {record.observation && <p role="status" className="environment-observation">{observationText(record.observation)} <span className="hint">· {when(record.observation.observedAt)}</span></p>}
+          <div className="actions-row environment-actions">
+            <button type="button" className="primary" disabled={busy || !connected || !openSsh || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "ssh")}><Icon name="terminal" size={18} />{t("Open terminal")}</button>
+            <button type="button" disabled={busy || !connected || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "observe")}>{t("Check status")}</button>
+            <button type="button" className="danger" disabled={busy || !connected || !!record.deletionAttempt} aria-haspopup="dialog" onClick={() => { setDeleting(key(record)); void read(record, "delete_review"); }}><Icon name="trash" size={18} />{t("Delete")}</button>
+          </div>
           {error && failed === key(record) && deleting !== key(record) && <p role="alert" className="error">{error}</p>}
-          {!connected && <p className="hint">Connect to this exact Proxmox server to observe the instance or prepare SSH.</p>}
-          <p className="hint">SSH preparation rechecks the owned running guest, retained configuration and MAC-bound address. Verify its host key and choose authentication in SSH sessions. A changed configuration requires inspection; the saved address is not used automatically.</p>
+          {!connected && <p className="hint">{t("Connect to this server to use it.")}</p>}
           {!record.deletionAttempt && deleting === key(record) && <Modal labelledBy="deletion-review-title" className="wide deletion-modal" onClose={() => setDeleting(null)}>
-            <ModalHeader id="deletion-review-title" title={`Delete ${record.name}?`} detail={`${record.target.node} · #${record.target.vmid}`} onClose={() => setDeleting(null)} />
-            {busy && !record.deletion && <p role="status">Checking that this instance can be deleted…</p>}
-            {error && <div role="alert" className="error"><p>{error}</p><p>Nothing was changed. Fix the problem above, for example shut the machine down, then review again.</p></div>}
+            <ModalHeader id="deletion-review-title" title={t("Delete {name}?", { name: record.name })} detail={`${record.target.node} · #${record.target.vmid}`} onClose={() => setDeleting(null)} />
+            {busy && !record.deletion && <p role="status">{t("Checking that this machine can be deleted…")}</p>}
+            {error && <div role="alert" className="error"><p>{error}</p><p>{t("Nothing was changed. Fix the problem, for example shut the machine down, then try again.")}</p></div>}
             {record.deletion && <DeletionReviewDetails review={record.deletion} />}
             {record.deletion && <DeletionExecution key={`${key(record)}.${connectionId}.review`} record={record} connectionId={connected ? connectionId : null} onBusy={setBusy} onUpdate={result => { setRecords(previous => previous.map(item => key(item) === key(result) ? result : item)); window.dispatchEvent(new Event(ENVIRONMENTS_CHANGED)); }} />}
           </Modal>}
-          {record.deletion && !record.deletionAttempt && deleting !== key(record) && <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => setDeleting(key(record))}>Open the deletion review</button>}
+          {record.deletion && !record.deletionAttempt && deleting !== key(record) && <button type="button" aria-haspopup="dialog" disabled={busy} onClick={() => setDeleting(key(record))}>{t("Continue deletion")}</button>}
           {record.deletionAttempt && <DeletionExecution key={`${key(record)}.${connectionId}`} record={record} connectionId={connected ? connectionId : null} onBusy={setBusy} onUpdate={result => { setRecords(previous => previous.map(item => key(item) === key(result) ? result : item)); window.dispatchEvent(new Event(ENVIRONMENTS_CHANGED)); }} />}
-          {record.recreation && onRecreate && <button type="button" disabled={busy || !connected || record.deletionAttempt?.phase !== "deleted"} onClick={() => onRecreate({ instanceId: record.instanceId, mapping: record.recreation! })}>Plan a new instance from this definition</button>}
-          <details><summary>Saved definition and instance identity</summary>
+          {record.recreation && onRecreate && <button type="button" disabled={busy || !connected || record.deletionAttempt?.phase !== "deleted"} onClick={() => onRecreate({ instanceId: record.instanceId, mapping: record.recreation! })}>{t("Recreate from its definition")}</button>}
+          <details><summary>{t("Definition and identity")}</summary>
             <p className="mono">Instance {record.instanceId}<br />Definition SHA-256 {record.definitionHash}<br />Plan SHA-256 {record.planHash}<br />Original operation {record.operationId}</p>
             <pre className="mono" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{record.canonicalYaml}</pre>
           </details>

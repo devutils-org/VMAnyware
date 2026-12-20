@@ -474,6 +474,12 @@
     await wait(() => [...document.querySelectorAll("dialog[open]")].pop()?.querySelector(".modal-header"), `${label} dialog`);
     return [...document.querySelectorAll("dialog[open]")].pop();
   }
+  // Opens the machine screen for the nth listed machine.
+  async function openMachine(index = 0) {
+    const rows = document.querySelectorAll(".direct-machines article .row-button");
+    assert(rows[index], `Machine row ${index} missing`); rows[index].click();
+    await wait(() => document.querySelector(".machine-detail .detail-actions"), "machine screen");
+  }
   function layout() {
     assert(document.documentElement.scrollWidth <= innerWidth + 1, "Horizontal overflow");
     const navigation = document.querySelector(".direct-navigation");
@@ -668,13 +674,12 @@
         const templates = () => document.querySelectorAll(".direct-templates article");
         assert(templates().length === 2 && document.querySelectorAll(".direct-machines article").length === 2, "VMs and templates mixed");
         assert([...templates()].every(card => !card.querySelector("button")), "Template exposes VM power controls");
-        const firstActions = document.querySelector(".direct-machines article .direct-machine-actions").textContent;
-        assert(firstActions.includes("Shut down") && !firstActions.includes("Start"), "Running VM offers Start");
-        const secondActions = document.querySelectorAll(".direct-machines article .direct-machine-actions")[1].textContent;
-        assert(secondActions.includes("Start") && !secondActions.includes("Shut down"), "Stopped VM offers Shut down");
-        const cards = [...document.querySelectorAll(".direct-machines article")];
-        if (innerWidth > 900) assert(Math.abs(cards[0].getBoundingClientRect().height - cards[1].getBoundingClientRect().height) < 1, "Machine card heights differ within row");
-        assert([...document.querySelectorAll(".direct-machine-actions button")].every(button => button.getAttribute("aria-label") && button.title), "Icon action missing accessible name or tooltip");
+        await openMachine(0); let actions = document.querySelector(".detail-actions").textContent;
+        assert(actions.includes("Shut down") && !actions.includes("Start"), "Running VM offers Start");
+        layout(); await capture("machine-detail"); button("Machines"); await wait(() => document.querySelector(".direct-machines"), "back to list");
+        await openMachine(1); actions = document.querySelector(".detail-actions").textContent;
+        assert(actions.includes("Start") && !actions.includes("Shut down"), "Stopped VM offers Shut down");
+        button("Machines"); await wait(() => document.querySelector(".direct-machines"), "back to list again");
         input("machine-search", "9000"); await wait(() => document.querySelectorAll(".direct-machines article").length === 0 && templates().length === 2, "machine search leaves templates in the Library");
         input("machine-search", "");
         await wait(() => document.querySelectorAll(".direct-machines article").length === 2, "search cleared");
@@ -746,7 +751,7 @@
         } else {
         scoped("Read deletion status").click();await wait(()=>execution().textContent.includes("Task OK but"),"cleanup task OK without absence");assert(!execution().textContent.includes("Instance deleted and retired"),"Cleanup task alone retired failed source");scoped("Read deletion status").click();await wait(()=>execution().textContent.includes("Instance deleted and retired"),"verified incomplete cleanup retirement");
         }
-        button("Refresh saved environments");await wait(()=>document.querySelector(".direct-environments article"),"incomplete origin registry");const row=document.querySelector(".direct-environments article");assert(row.textContent.includes("Provisioning was never verified")&&row.textContent.includes("Instance deleted and retired")&&!row.textContent.includes("Provisioned at"),"Registry claimed ready guest for failed source");assert([...row.querySelectorAll("button")].filter(b=>b.textContent.includes("SSH")||b.textContent.includes("Observe")).every(b=>b.disabled),"Incomplete record offered guest access");layout();
+        button("Refresh environments");await wait(()=>document.querySelector(".direct-environments article"),"incomplete origin registry");const row=document.querySelector(".direct-environments article");assert(row.textContent.includes("never verified as ready")&&row.textContent.includes("Instance deleted and retired")&&!row.textContent.includes("Provisioned at"),"Registry claimed ready guest for failed source");assert([...row.querySelectorAll("button")].filter(b=>b.textContent.includes("terminal")||b.textContent.includes("Check status")).every(b=>b.disabled),"Incomplete record offered guest access");layout();
         const settings=await dialogFor("Clear history");settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>!recovery(),"retired original history release");assert(cleanupRecord.canonicalYaml.includes("apiVersion: vmanyware.dev/v1")&&cleanupFreezes===1&&deletionDispatches===1&&confirmations===0,"Cleanup lost definition or resent creation/deletion");
         button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline cleaned source");await wait(()=>document.querySelector(".direct-environments article")?.textContent.includes("Instance deleted and retired"),"offline incomplete retirement");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`${reconciliationScenario?"Deletion reconciliation":"Incomplete cleanup"} ${cleanupLost?"lost":"normal"} React/WebKit ${innerWidth}px: separate freeze/destructive consent, no readiness claim, one deletion, explicit task recovery, independent retirement, history release and offline definition retention pass.`});return;
       }
@@ -763,10 +768,10 @@
       if(environmentsScenario) {
         const panel=()=>document.querySelector(".direct-environments"), own=()=>panel().querySelectorAll("article")[0];
         await wait(()=>panel()?.querySelectorAll("article").length===2,"connected retained rows");assert([...panel().querySelectorAll("article")[1].querySelectorAll("button")].every(button=>button.disabled),"Wrong server permitted observation/SSH");
-        await wait(()=>document.querySelector(".direct-actions")?.textContent.includes("Clear history"),"completed history settings");const settings=await dialogFor("Clear history");settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>actionRecord===null,"cleared original action");button("Refresh saved environments");await wait(()=>own()?.textContent.includes("Original operation retained-original-operation"),"retained identity after clear");assert(panel().querySelectorAll("article").length===2,"History clear removed retained environments");
+        await wait(()=>document.querySelector(".direct-actions")?.textContent.includes("Clear history"),"completed history settings");const settings=await dialogFor("Clear history");settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>actionRecord===null,"cleared original action");button("Refresh environments");await wait(()=>own()?.textContent.includes("Original operation retained-original-operation"),"retained identity after clear");assert(panel().querySelectorAll("article").length===2,"History clear removed retained environments");
         if(deletionExecutionScenario) {
           const find=(text)=>[...own().querySelectorAll("button")].find(b=>b.textContent===text);
-          find("Review instance deletion").click();await wait(()=>own().querySelector(".deletion-execution"),"deletion approval form");
+          find("Delete").click();await wait(()=>own().querySelector(".deletion-execution"),"deletion approval form");
           const execution=()=>own().querySelector(".deletion-execution");
           const approve=()=>find("Delete reviewed instance");
           assert(approve().disabled,"Deletion enabled without consent");
@@ -776,7 +781,7 @@
           assert(approve().disabled,"Wrong typed VMID accepted");write(typed,"201");await wait(()=>!approve().disabled,"complete deletion consent");layout();
           approve().click();approve().click();await wait(()=>releaseDeletion,"persisted deletion request");assert(deletionDispatches===1&&approve().disabled,"Duplicate pending deletion allowed");
           setVisibility("hidden");releaseDeletion();await wait(()=>execution().textContent.includes(deletionLost?"reply lost":"task running"),"deletion attempt response");
-          assert(find("Review instance deletion").disabled&&find("Prepare SSH for saved instance").disabled,"Unresolved deletion allowed stale remote action");
+          assert(find("Delete").disabled&&find("Open terminal").disabled,"Unresolved deletion allowed stale remote action");
           if(deletionLost) {
             const details=await dialogFor("Attach matching deletion task",execution());
             const field=details.querySelector('input:not([type="checkbox"])');write(field,deletionTask);await pause();
@@ -787,7 +792,7 @@
           online=true;window.dispatchEvent(new Event("online"));await wait(()=>execution().textContent.includes("Task OK but"),"task OK without absence");assert(!execution().textContent.includes("Instance deleted and retired"),"Task OK alone retired instance");
           find("Read deletion status").click();await wait(()=>execution().textContent.includes("Instance deleted and retired"),"independent deletion proof");assert(deletionDispatches===1&&deletionReads===2&&own().textContent.includes("apiVersion: vmanyware.dev/v1")&&!find("Read deletion status"),"Deletion lost definition or repeated mutation");layout();
           if(recreationScenario) {
-            find("Plan a new instance from this definition").click();await wait(()=>document.getElementById("plan-definition")?.value==="kernel-lab","retained definition selected without catalog");
+            find("Recreate from its definition").click();await wait(()=>document.getElementById("plan-definition")?.value==="kernel-lab","retained definition selected without catalog");
             assert(document.querySelector(".creation-plan").textContent.includes("Original instance")&&document.getElementById("plan-vmid").value===""&&document.getElementById("plan-template").value==="","Recreation reused old reservation/resource selection");
             const select=(id,value)=>{const el=document.getElementById(id);Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(el,value);el.dispatchEvent(new Event("change",{bubbles:true}));};
             select("plan-template","101");select("plan-storage","local-lvm");select("plan-bridge","vmbr0");input("plan-vmid","201");await pause();button("Check creation plan");await wait(()=>document.querySelector(".creation-plan-result"),"fresh recreation plan");
@@ -808,15 +813,15 @@
           window.webkit.messageHandlers.result.postMessage({ok:true,message:`${recreationScenario?"Recreation lineage":"Deletion execution"} ${deletionLost?"lost":"normal"} React/WebKit ${innerWidth}px: exact consent, single pending dispatch, lifecycle polling, task attachment, independent proof and offline retained definition pass.`});return;
         }
         if(deletionReviewScenario) {
-          const reviewButton=()=>[...own().querySelectorAll("button")].find(button=>button.textContent==="Review instance deletion");
+          const reviewButton=()=>[...own().querySelectorAll("button")].find(button=>button.textContent==="Delete");
           reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"read-only deletion review");
           let review=own().querySelector(".deletion-review");assert(review.textContent.includes("local-lvm:vm-201-disk-0")&&review.textContent.includes("local-lvm:vm-201-fleece")&&review.textContent.includes("local:iso/debian.iso")&&review.textContent.includes("local-lvm:vm-201-orphan"),"Deletion review lost candidate/preserved effects");assert(review.textContent.includes("Execution requires separate explicit approval")&&!review.querySelector("button,input"),"Read-only review offered destructive consent/dispatch");layout();
           reviewButton().click();await wait(()=>panel().querySelector("[role=alert]"),"failed deletion review");assert(!own().querySelector(".deletion-review")&&own().textContent.includes("192.0.2.41"),"Failed deletion review retained old scope or erased original proof");
-          reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"renewed read-only scope");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline deletion review");await wait(()=>[...(own()?.querySelectorAll("button")??[])].some(b=>b.textContent==="Open the deletion review"),"retained deletion review offline");await dialogFor("Open the deletion review",own());assert(own().querySelector("dialog[open] .deletion-review"),"Offline review lost its saved scope");assert([...own().querySelectorAll("button")].filter(button=>!["Open the deletion review","Close"].includes(button.textContent||button.getAttribute("aria-label"))).every(button=>button.disabled)&&deletionReviews===3&&confirmations===0&&firstStartPosts===0,"Offline/read-only deletion review enabled mutation");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Deletion review React/WebKit ${innerWidth}px: exact retained target, candidate/preserved effects, no destructive action, failed-review invalidation and historical offline retention pass.`});return;
+          reviewButton().click();await wait(()=>own().querySelector(".deletion-review"),"renewed read-only scope");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline deletion review");await wait(()=>[...(own()?.querySelectorAll("button")??[])].some(b=>b.textContent==="Continue deletion"),"retained deletion review offline");await dialogFor("Continue deletion",own());assert(own().querySelector("dialog[open] .deletion-review"),"Offline review lost its saved scope");assert([...own().querySelectorAll("button")].filter(button=>!["Continue deletion","Close"].includes(button.textContent||button.getAttribute("aria-label"))).every(button=>button.disabled)&&deletionReviews===3&&confirmations===0&&firstStartPosts===0,"Offline/read-only deletion review enabled mutation");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Deletion review React/WebKit ${innerWidth}px: exact retained target, candidate/preserved effects, no destructive action, failed-review invalidation and historical offline retention pass.`});return;
         }
-        own().querySelector("button").click();await wait(()=>own().textContent.includes("Proxmox power: running"),"owned observation");own().querySelector("button").click();await wait(()=>own().textContent.includes("does not match the retained identity"),"reused VMID observation");assert(!own().textContent.includes("Proxmox power: running"),"Identity mismatch retained old observed power");own().querySelector("button").click();await wait(()=>own().textContent.includes("Observation unavailable"),"failed observation");assert(own().textContent.includes("192.0.2.41"),"Failed read erased historical evidence");
-        [...own().querySelectorAll("button")].find(button=>button.textContent==="Prepare SSH for saved instance").click();await wait(()=>document.getElementById("direct-ssh-host")?.value==="192.0.2.55","fresh retained SSH handoff");await wait(()=>document.querySelector(".trust-card"),"retained SSH trust boundary");assert([...document.querySelectorAll("button")].find(button=>button.textContent==="Trust this key").disabled&&guestSshPreparations===1,"Retained SSH skipped trust or used stale address");button("Machines");await pause();
-        own().querySelector("button").click();await wait(()=>releaseEnvironmentRead,"deferred environment read");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline retained registry after disconnect");await wait(()=>panel()?.querySelectorAll("article").length===2,"retained rows offline again");releaseEnvironmentRead();await pause();assert(!own().textContent.includes("Proxmox power: running")&&[...own().querySelectorAll("button")].every(button=>button.disabled),"Late read crossed disconnected scope");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Retained environments React/WebKit ${innerWidth}px: offline definition/proof, server scope, history-clear survival, identity mismatch/unavailable invalidation, fresh SSH trust boundary and stale disconnected reply pass.`});return;
+        [...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("Proxmox power: running"),"owned observation");[...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("does not match the retained identity"),"reused VMID observation");assert(!own().textContent.includes("Proxmox power: running"),"Identity mismatch retained old observed power");[...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>own().textContent.includes("Observation unavailable"),"failed observation");assert(own().textContent.includes("192.0.2.41"),"Failed read erased historical evidence");
+        [...own().querySelectorAll("button")].find(button=>button.textContent==="Open terminal").click();await wait(()=>document.getElementById("direct-ssh-host")?.value==="192.0.2.55","fresh retained SSH handoff");await wait(()=>document.querySelector(".trust-card"),"retained SSH trust boundary");assert([...document.querySelectorAll("button")].find(button=>button.textContent==="Trust this key").disabled&&guestSshPreparations===1,"Retained SSH skipped trust or used stale address");button("Machines");await pause();
+        [...own().querySelectorAll("button")].find(b=>b.textContent==="Check status").click();await wait(()=>releaseEnvironmentRead,"deferred environment read");button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline retained registry after disconnect");await wait(()=>panel()?.querySelectorAll("article").length===2,"retained rows offline again");releaseEnvironmentRead();await pause();assert(!own().textContent.includes("Proxmox power: running")&&[...own().querySelectorAll("button")].every(button=>button.disabled),"Late read crossed disconnected scope");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`Retained environments React/WebKit ${innerWidth}px: offline definition/proof, server scope, history-clear survival, identity mismatch/unavailable invalidation, fresh SSH trust boundary and stale disconnected reply pass.`});return;
       }
       if (planScenario) {
         button("Create environment"); await wait(() => document.getElementById("plan-definition")?.options.length > 1, "saved definition choices");
@@ -1073,7 +1078,7 @@
         button("Machines"); await wait(() => document.querySelector(".direct-machines article"), "return to connected inventory");
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Creation resources React/WebKit ${innerWidth}px: native node binding, templates/storage/bridges, permission refusal, stale-close isolation and layout pass.` }); return;
       }
-      button("Snapshots");
+      await openMachine(0); button("Snapshots");
       await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("before-work"), "scoped snapshot list");
       assert(document.querySelector(".direct-snapshots").textContent.includes("may be incomplete"), "Incomplete snapshot state hidden");
       assert(![...document.querySelectorAll(".direct-snapshots button")].some(button => button.textContent === "Review restoration"), "Incomplete snapshot offers restoration");
@@ -1082,7 +1087,7 @@
       assert(!document.querySelector(".direct-snapshots").textContent.includes("before-work"), "Failed read retained unlabelled snapshot data");
       document.querySelector(".direct-snapshots .modal-header button").click(); await wait(() => !document.querySelector(".direct-snapshots"), "snapshot list closed");
       if (restoreScenario) {
-        restoreFlow = true; button("Snapshots");
+        restoreFlow = true; if (!document.querySelector(".machine-detail")) await openMachine(0); button("Snapshots");
         await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("before-work"), "restorable snapshot");
         button("Review restoration"); await wait(() => document.querySelector("dialog.action-review[open]"), "restore review");
         const confirm = () => [...document.querySelectorAll("dialog button")].find(button => button.textContent === "Restore machine 201");
@@ -1099,7 +1104,7 @@
         layout(); window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Direct restore React/WebKit ${innerWidth}px: exact review, independent/reset loss consent, cancellation, single submission, explicit guest verification limit and layout pass.` }); return;
       }
       if (snapshotScenario) {
-        snapshotCreation = true; button("Snapshots");
+        snapshotCreation = true; if (!document.querySelector(".machine-detail")) await openMachine(0); button("Snapshots");
         await wait(() => document.querySelector(".direct-snapshots")?.textContent.includes("No snapshots returned"), "creation snapshot list");
         input("direct-snapshot-name", "new-work");
         const description = document.getElementById("direct-snapshot-description");
@@ -1135,6 +1140,7 @@
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Direct credentials React/WebKit ${innerWidth}px: opt-in save, native-only reuse, consented forget, secret isolation and layout pass.` }); return;
       }
       if (actionsScenario) {
+        if (!document.querySelector(".machine-detail")) await openMachine(0);
         button("Shut down");
         await wait(() => document.querySelector("dialog[open]"), "review dialog");
         assert(confirmations === 0, "Action submitted before review");
@@ -1208,6 +1214,7 @@
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Direct actions React/WebKit ${innerWidth}px: review/cancel, single submission, simulated background/foreground polling, history clear, explicit unknown-outcome acknowledgement and layout pass.` });
         return;
       }
+      button("Machines"); await wait(() => document.getElementById("machine-search"), "machine list");
       input("machine-search", "201");
       await wait(() => document.querySelectorAll(".direct-machines article").length === 1, "machine filter");
       input("machine-search", ""); await pause(); button("Refresh");
