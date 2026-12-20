@@ -574,3 +574,11 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .direct-app .direct-workspace .topbar { padding-top: calc(var(--page-top) - 2px); }
 }
 @media (min-width: 761px) { .direct-app .direct-workspace .topbar { padding-top: 34px; } }
+
+/* Connect screen: the mark centred above the name, both centred over the card, starting where other tabs' titles start. */
+.connect-brand { flex-direction: column; justify-content: center; gap: 10px; text-align: center; font-size: 24px; }
+.connect-brand .brand-mark { width: 64px; height: 64px; }
+@media (max-width: 760px) {
+  .direct-app .connect-screen.direct-workspace { padding-top: var(--page-top); }
+}
+@media (min-width: 761px) { .direct-app .connect-screen.direct-workspace { padding-top: 36px; } }

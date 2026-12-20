@@ -506,7 +506,13 @@
       await wait(() => document.getElementById("pve-url"), "connection form");
       layout();
       { const mark = getComputedStyle(document.querySelector(".connect-brand .brand-mark"));
-        assert(mark.borderTopWidth === "0px" && mark.backgroundImage === "none", "Connect logo sits in a tile"); }
+        assert(mark.borderTopWidth === "0px" && mark.backgroundImage === "none", "Connect logo sits in a tile");
+        const brand = document.querySelector(".connect-brand").getBoundingClientRect(), logo = document.querySelector(".connect-brand .brand-mark").getBoundingClientRect(), card = document.querySelector(".connect-card").getBoundingClientRect();
+        assert(Math.abs((logo.left + logo.right) / 2 - (card.left + card.right) / 2) < 2, "Connect logo is not centred over the card");
+        button("Activity"); await pause(); const title = [...document.querySelectorAll("h1")].find(h => h.getClientRects().length && h.textContent.trim() === "Activity").getBoundingClientRect();
+        assert(Math.abs(brand.top - title.top) < 2, `Connect screen starts at ${Math.round(brand.top)}, other tabs at ${Math.round(title.top)}`);
+        button("Machines"); await pause(); }
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); await pause();
       await capture("connection");
       if(environmentsScenario){await wait(()=>document.querySelector(".direct-environments")?.textContent.includes("kernel-lab"),"offline retained environment");const rows=document.querySelectorAll(".direct-environments article");assert(rows.length===2&&[...rows[0].querySelectorAll("button")].every(button=>button.disabled)&&connections===0,"Offline registry required provider or allowed remote action");rows[0].querySelector("details").open=true;assert(rows[0].textContent.includes("192.0.2.41")&&rows[0].textContent.includes("apiVersion: vmanyware.dev/v1"),"Offline registry lost definition/proof");layout();}
       button("Terminal"); await wait(() => document.getElementById("direct-ssh-host"), "standalone SSH form");

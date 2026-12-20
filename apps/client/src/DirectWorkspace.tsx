@@ -186,7 +186,7 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
 
   return <>
     {!inventory && <main className="connect-screen direct-workspace" hidden={view !== "machines"}>
-      <div className="connect-brand"><BrandMark size={48} /><span>VMAnyware</span></div>
+      <div className="connect-brand"><BrandMark size={64} /><span>VMAnyware</span></div>
     <form className="connect-card" onSubmit={connect} aria-busy={busy}>
       <h1>{t("Connect to Proxmox")}</h1>
       <p>{t("Enter your server details to see your machines.")}</p>
