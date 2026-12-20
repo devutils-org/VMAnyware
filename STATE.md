@@ -266,6 +266,13 @@ keys, actions, environments and restore at 1440 px; `tsc --noEmit`. French strin
 were not rendered by the harness (its assertions read English); the owner's
 iPhone is in English.
 
+Controls pass (same day, commits 9cf37c8, 985f39a, 6b10132): one right-pinned
+disclosure chevron; aligned machine-row chevrons and filters; Activity rows as
+title + coloured status · time; sticky back control and left-edge swipe on the
+machine screen; template rows restored. 47/47 WebKit scenarios before the last
+two commits, targeted scenarios after. Not yet installed on the iPhone (device
+unreachable): install 6b10132 by cable, then check the edge swipe on device.
+
 Next task: translate the creation, provisioning and deletion flows and shorten
 their copy, then a French device check.
 
