@@ -5672,7 +5672,10 @@ async fn environment_registry_observes_identity_not_vmid_and_keeps_failures_sepa
     )
     .unwrap();
     assert_eq!(changed["observation"]["configurationChanged"], true);
-    assert!(state.prepare_environment_ssh(id, &instance).await.is_err());
+    // A snapshot, rollback or edit after provisioning changes the digest; the
+    // same running machine still gets its MAC-bound address for SSH.
+    let target = serde_json::to_value(state.prepare_environment_ssh(id, &instance).await.unwrap()).unwrap();
+    assert_eq!(target["target"]["host"], "192.0.2.41");
     f.changed.store(false, Ordering::SeqCst);
     f.env_stopped.store(true, Ordering::SeqCst);
     let stopped = serde_json::to_value(

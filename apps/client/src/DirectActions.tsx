@@ -1,5 +1,5 @@
 import { Icon } from "./icons";
-import { DialogButton, openSheet } from "./Modal";
+import { DialogButton, Modal, ModalHeader, openSheet } from "./Modal";
 import { RecreationLineage, type RecreationSource } from "./RecreationLineage";
 import { CreationRecovery } from "./CreationRecovery";
 import { CreationWorkflow, manualWorkflowAvailable, type WorkflowEvidence } from "./CreationWorkflow";
@@ -40,9 +40,22 @@ type Deletion = { instanceId: string; endpoint: string; name: string; target: { 
 // What a view needs to know about an action that just reached its end.
 export type SettledAction = { id: string; action: Operation["action"]; target: DirectActionRequest["target"]; phase: Operation["phase"]; note: string; snapshotName?: string };
 export const ENVIRONMENTS_CHANGED = "vmanyware-environments-changed";
+/** A dispatched creation whose setup never finished: its VM may exist but cannot start. */
+export type UnfinishedCreation = { id: string; node: string; vmid: number; name: string; resumable: boolean };
+export type CreationFocus = { id: string; mode: "resume" | "delete" };
+const unfinishedCreations = (operations: Operation[]): UnfinishedCreation[] => {
+  // Only the newest creation per machine counts: an older one may describe a deleted VM whose ID was reused.
+  const latest = new Map<string, Operation>();
+  for (const operation of operations) if (operation.action === "create" && operation.creationConfirmed) {
+    const key = `${operation.target.node}/${operation.target.vmid}`, previous = latest.get(key);
+    if (!previous || operation.createdAt > previous.createdAt) latest.set(key, operation);
+  }
+  return [...latest.values()].filter(operation => !["provisioned", "cancelled", "acknowledged"].includes(operation.phase))
+    .map(operation => ({ id: operation.id, node: operation.target.node, vmid: operation.target.vmid, name: operation.name, resumable: !terminal(operation) }));
+};
 
 /** Runs reviewed actions from any section; its history renders into the Activity page through `historyHost`. */
-export function DirectActions({ connectionId, endpoint, request, historyHost, onPending, onClose, onSettled }: { connectionId: number; endpoint: string; request: DirectActionRequest | null; historyHost: HTMLElement | null; onPending: (count: number) => void; onClose: () => void; onSettled: (settled: SettledAction[]) => void }) {
+export function DirectActions({ connectionId, endpoint, request, historyHost, onPending, onClose, onSettled, onUnfinished, focus, onFocusClose, revision }: { connectionId: number; endpoint: string; request: DirectActionRequest | null; historyHost: HTMLElement | null; onPending: (count: number) => void; onClose: () => void; onSettled: (settled: SettledAction[]) => void ; onUnfinished?: (creations: UnfinishedCreation[]) => void; focus?: CreationFocus | null; onFocusClose?: () => void; revision?: number}) {
   const [operations, setOperations] = useState<Operation[]>([]), [review, setReview] = useState<Operation | null>(null);
   const [deletions, setDeletions] = useState<Deletion[]>([]);
   const [working, setWorking] = useState(false), [error, setError] = useState("");
@@ -74,6 +87,11 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
     setOperations(previous => [operation, ...previous.filter(item => item.id !== operation.id)].sort((a, b) => b.createdAt - a.createdAt));
   }
   useRefreshListener(() => loadHistory());
+  useEffect(() => { if (revision) void loadHistory(); }, [revision]);
+  const unfinished = unfinishedCreations(operations), unfinishedKey = JSON.stringify(unfinished);
+  const reportUnfinished = useRef(onUnfinished); reportUnfinished.current = onUnfinished;
+  useEffect(() => { reportUnfinished.current?.(unfinished); }, [unfinishedKey]);
+  const focused = focus ? operations.find(operation => operation.id === focus.id) : undefined;
   async function loadDeletions() {
     try {
       const records = await invoke<Deletion[]>("list_local_proxmox_environments");
@@ -278,8 +296,17 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
       </form>}</DialogButton>}
     </div>
   </section>;
+  const focusSheet = focus && focused && <Modal labelledBy="unfinished-creation-title" onClose={() => onFocusClose?.()} className="wide unfinished-creation">
+    <ModalHeader id="unfinished-creation-title" title={focus.mode === "resume" ? t("Finish setting up {name}", { name: focused.name || `VM ${focused.target.vmid}` }) : t("Delete {name}", { name: focused.name || `VM ${focused.target.vmid}` })}
+      detail={`${focused.target.node} · ${focused.target.vmid}`} onClose={() => onFocusClose?.()} />
+    {focus.mode === "resume" && !terminal(focused)
+      ? <CreationWorkflow operation={focused} connectionId={connectionId} onUpdate={update} />
+      : <>{focus.mode === "resume" && <p>{t("This setup stopped with an error and cannot resume. Delete the VM, then create the environment again.")}</p>}
+        <CreationRecovery operation={focused} connectionId={connectionId} /></>}
+  </Modal>;
   return <>
     {historyHost && createPortal(history, historyHost)}
+    {focusSheet}
     <dialog ref={dialog} className="direct-confirm action-review" onCancel={event => { event.preventDefault(); if (!working) void finishReview(false); }} aria-labelledby="direct-confirm-title">
       {review && <><h2 id="direct-confirm-title">{actionLabel(review.action)} {review.name || t("machine {vmid}", { vmid: review.target.vmid })}?</h2>
         <p className="mono hint">{new URL(review.endpoint).host} · {review.target.node} · {review.target.vmid} · {review.target.type === "lxc" ? t("Container") : "VM"}</p>

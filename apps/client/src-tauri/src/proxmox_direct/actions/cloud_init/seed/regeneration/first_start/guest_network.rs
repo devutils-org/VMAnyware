@@ -171,6 +171,58 @@ impl Provider {
         .map_err(|_| UNVERIFIED)?
     }
 }
+impl Provider {
+    /// The same machine as created, by its ownership marker, and running. A
+    /// provisioned environment may change afterwards (snapshots, rollbacks,
+    /// edits), so this deliberately does not pin the creation-time digest.
+    async fn environment_guard(&self, op: &Operation) -> Result<(), String> {
+        let creation = op.creation.as_ref().ok_or(INVALID)?;
+        let vmid = op.target.vmid.to_string();
+        let config: Value = self
+            .get(&["nodes", &op.target.node, "qemu", &vmid, "config"], &[("current", "1")])
+            .await?;
+        let template = config
+            .get("template")
+            .is_some_and(|value| value.as_u64() == Some(1) || value.as_bool() == Some(true));
+        if template || config.get("description").and_then(Value::as_str) != Some(creation.marker().as_str()) {
+            return Err("This VM no longer carries the environment's ownership marker. No guest command was sent.".into());
+        }
+        let power: Value = self
+            .get(&["nodes", &op.target.node, "qemu", &vmid, "status", "current"], &[])
+            .await?;
+        if power.get("vmid").and_then(Value::as_u64) != Some(u64::from(op.target.vmid))
+            || power.get("status").and_then(Value::as_str) != Some("running")
+            || power.get("qmpstatus").is_some_and(|value| value.as_str() != Some("running"))
+        {
+            return Err("The VM is not running. Start it, then open the terminal again.".into());
+        }
+        Ok(())
+    }
+    /// Read-only MAC-bound address of a provisioned environment, for SSH.
+    pub(in crate::proxmox_direct::actions) async fn environment_guest_network(
+        &self,
+        op: &Operation,
+    ) -> Result<Option<GuestNetwork>, String> {
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            self.environment_guard(op).await?;
+            let mac = network_parts(&op.cloud_init.as_ref().ok_or(INVALID)?.network)
+                .ok_or(INVALID)?
+                .mac;
+            let network: Network = self
+                .get(
+                    &["nodes", &op.target.node, "qemu", &op.target.vmid.to_string(), "agent", "network-get-interfaces"],
+                    &[],
+                )
+                .await
+                .map_err(|_| "The guest agent did not answer. Wait for the VM to finish booting, then try again.".to_string())?;
+            let result = select(network, &mac)?;
+            self.environment_guard(op).await?;
+            Ok(result)
+        })
+        .await
+        .map_err(|_| "The guest address check timed out. Try again.".to_string())?
+    }
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GuestSshTarget {

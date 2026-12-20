@@ -10,7 +10,7 @@ import { BrandMark } from "./BrandMark";
 import { SetupGuideButton } from "./SetupGuide";
 import { Icon } from "./icons";
 import "./direct.css";
-import { DirectActions, type DirectActionRequest, type SettledAction } from "./DirectActions";
+import { DirectActions, type CreationFocus, type DirectActionRequest, type SettledAction, type UnfinishedCreation } from "./DirectActions";
 import { DirectSnapshots, type SnapshotTarget } from "./DirectSnapshots";
 import { CreationResourcesDialog } from "./CreationResources";
 import { MachineDetail, gib, machineName, powerKey, type Machine } from "./MachineDetail";
@@ -56,6 +56,9 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
   const [powerRequest, setDirectActionRequest] = useState<DirectActionRequest | null>(null);
   const [snapshotRevision, setSnapshotRevision] = useState(0);
   const [settledActions, setSettledActions] = useState<SettledAction[]>([]);
+  const [unfinished, setUnfinished] = useState<UnfinishedCreation[]>([]), [creationFocus, setCreationFocus] = useState<CreationFocus | null>(null);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const unfinishedFor = (machine: { node: string; vmid: number }) => unfinished.find(item => item.node === machine.node && item.vmid === machine.vmid);
   const [recreation, setRecreation] = useState<Recreation | null>(null);
   const [showCreationResources, setShowCreationResources] = useState(false);
   const [snapshotTarget, setSnapshotTarget] = useState<SnapshotTarget | null>(null);
@@ -183,6 +186,7 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
   const running = inventory ? inventory.machines.filter(machine => !machine.template && machine.status === "running").length : 0;
   const stopped = inventory ? inventory.machines.filter(machine => !machine.template && machine.status === "stopped").length : 0;
   const host = inventory ? new URL(inventory.endpoint).host : "";
+  const openedUnfinished = opened ? unfinishedFor(opened) : undefined;
   const openedMachine = inventory && opened ? inventory.machines.find(machine => machine.node === opened.node && machine.vmid === opened.vmid) ?? null : null;
   const goToMachines = <button type="button" className="primary" onClick={() => onNavigate("machines")}>{t("Connect to Proxmox")}</button>;
 
@@ -231,7 +235,7 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
 
     {inventory && <div className="direct-workspace app no-nav" hidden={view !== "machines"}><div className="main">
       {opened ? <main className="content stack">
-        <MachineDetail machine={openedMachine} missing={opened} powerDisabled={busy || powerRequest !== null} onBack={() => setOpened(null)}
+        <MachineDetail machine={openedMachine} missing={opened} unfinished={openedUnfinished ? (openedUnfinished.resumable ? "resumable" : "failed") : undefined} onUnfinished={mode => openedUnfinished && setCreationFocus({ id: openedUnfinished.id, mode })} powerDisabled={busy || powerRequest !== null} onBack={() => setOpened(null)}
           onPower={action => openedMachine && setDirectActionRequest({ target: { node: openedMachine.node, vmid: openedMachine.vmid, type: openedMachine.type }, action })}
           onSnapshots={() => openedMachine && setSnapshotTarget({ node: openedMachine.node, vmid: openedMachine.vmid, type: openedMachine.type })}
           environment={<DirectEnvironments key={`machine.${inventory.connectionId}.${opened.node}.${opened.vmid}`} native={native} connectionId={inventory.connectionId} endpoint={inventory.endpoint} only={opened} onRecreate={value => { setRecreation(value); setShowCreationResources(true); }} />} />
@@ -256,6 +260,7 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
                 <span className={`machine-state power-${group.key}`} aria-hidden="true" />
                 <span className="machine-row-text">
                   <strong>{machineName(machine)}</strong>
+                  {unfinishedFor(machine) && <span className="unfinished-note">{t("Setup not finished")}</span>}
                   <span>{machine.type === "lxc" ? t("Container") : "VM"} {machine.vmid} · {machine.node}{machine.maxcpu !== null ? ` · ${machine.maxcpu} vCPU` : ""}{machine.maxmem !== null ? ` · ${gib(machine.maxmem)}` : ""}</span>
                 </span>
                 <span className="row-chevron" aria-hidden="true"><Icon name="chevron" size={18} /></span>
@@ -302,8 +307,8 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
       {settings}
     </main>
 
-    {inventory && showCreationResources && <CreationResourcesDialog key={`resources.${inventory.connectionId}.${recreation?.instanceId ?? "new"}`} recreation={recreation} connectionId={inventory.connectionId} nodes={inventory.nodes} onClose={() => setShowCreationResources(false)} />}
+    {inventory && showCreationResources && <CreationResourcesDialog key={`resources.${inventory.connectionId}.${recreation?.instanceId ?? "new"}`} recreation={recreation} connectionId={inventory.connectionId} nodes={inventory.nodes} onClose={() => { setShowCreationResources(false); setHistoryRevision(value => value + 1); refresh(); }} />}
     {inventory && snapshotTarget && <DirectSnapshots key={`${inventory.connectionId}.${snapshotTarget.node}.${snapshotTarget.type}.${snapshotTarget.vmid}`} connectionId={inventory.connectionId} target={snapshotTarget} machineName={inventory.machines.find(machine => machine.node === snapshotTarget.node && machine.vmid === snapshotTarget.vmid)?.name} onClose={() => setSnapshotTarget(null)} onCreate={setDirectActionRequest} disabled={busy || powerRequest !== null} revision={snapshotRevision} settled={settledActions} />}
-    {inventory && <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} endpoint={inventory.endpoint} request={powerRequest} historyHost={activityHost} onPending={onPending} onClose={() => setDirectActionRequest(null)} onSettled={settled => { refreshAfterAction(); setSnapshotRevision(value => value + 1); setSettledActions(settled); }} />}
+    {inventory && <DirectActions key={inventory.connectionId} connectionId={inventory.connectionId} endpoint={inventory.endpoint} request={powerRequest} historyHost={activityHost} onPending={onPending} onClose={() => setDirectActionRequest(null)} onUnfinished={setUnfinished} focus={creationFocus} onFocusClose={() => { setCreationFocus(null); setHistoryRevision(value => value + 1); refresh(); }} revision={historyRevision} onSettled={settled => { refreshAfterAction(); setSnapshotRevision(value => value + 1); setSettledActions(settled); }} />}
   </>;
 }

@@ -63,7 +63,7 @@
 .direct-app .direct-navigation > button { margin: 0; }
 .direct-navigation button svg { flex: none; }
 .direct-navigation button[aria-current="page"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border); }
-.direct-navigation button:hover:not(:disabled) { background: #ffffff07; border-color: transparent; color: var(--fg); }
+@media (hover: hover) { .direct-navigation button:hover:not(:disabled) { background: #ffffff07; border-color: transparent; color: var(--fg); } }
 .navigation-footer { margin-top: auto; padding: 24px 8px 0; display: flex; gap: 10px; align-items: flex-start; font-size: 12px; color: var(--soft); }
 .navigation-footer > svg { margin-top: 3px; flex: none; color: var(--accent); }
 .navigation-footer span { display: block; font-size: 11px; color: var(--muted); }
@@ -72,8 +72,8 @@
 .direct-app button { min-height: 44px; font-size: 13px; line-height: 1.35; transition: background .16s ease, border-color .16s ease, color .16s ease; }
 .direct-app button svg { flex: none; }
 .direct-app button.primary, .direct-app button[type="submit"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 650; }
-.direct-app button.primary:hover:not(:disabled), .direct-app button[type="submit"]:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: none; }
-.direct-app button:hover:not(:disabled) { border-color: var(--accent); }
+@media (hover: hover) { .direct-app button.primary:hover:not(:disabled), .direct-app button[type="submit"]:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: none; } }
+@media (hover: hover) { .direct-app button:hover:not(:disabled) { border-color: var(--accent); } }
 .direct-app button.danger { color: var(--danger); }
 .direct-app button.link { min-height: 44px; line-height: 1.5; text-align: left; }
 .direct-app label { font-size: 13px; margin-top: 16px; }
@@ -462,7 +462,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* Machine rows open the machine screen. */
 .machine-row { padding: 0; }
 .direct-app .row-button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; min-height: 64px; margin: 0; padding: 10px 12px 10px 16px; border: 0; border-radius: 0; background: transparent; color: var(--fg); text-align: left; font: inherit; }
-.direct-app .row-button:hover:not(:disabled) { background: #ffffff06; }
+@media (hover: hover) { .direct-app .row-button:hover:not(:disabled) { background: #ffffff06; } }
 .direct-app .row-button:active { background: #ffffff0d; }
 .machine-row-text { display: grid; min-width: 0; }
 .machine-row-text strong { font-size: 16px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
@@ -607,7 +607,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* ---------- action groups: gap-spaced, never margin-offset; stacked full width on the phone ---------- */
 .direct-app button[type="submit"].secondary { background: #ffffff0a; border-color: var(--line-strong); color: var(--fg); font-weight: 500; }
-.direct-app button[type="submit"].secondary:hover:not(:disabled) { background: #ffffff14; border-color: var(--accent); }
+@media (hover: hover) { .direct-app button[type="submit"].secondary:hover:not(:disabled) { background: #ffffff14; border-color: var(--accent); } }
 .direct-confirm-buttons { justify-content: flex-end; }
 @media (max-width: 760px) {
   .direct-app :is(.actions-row, .identity-actions, .connection-fields:not(:has(> input, > select, > label))):not(.trusted-host-heading .identity-actions, .mobile-terminal-controls .connection-fields) { flex-direction: column; align-items: stretch; gap: 10px; }
@@ -724,3 +724,21 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .session-tab { gap: 4px; }
 /* Opening a sheet focuses the sheet itself, so no control shows a focus ring until it is used. */
 dialog:focus, dialog:focus-visible { outline: none; }
+
+/* On a phone every sheet sits between the Dynamic Island and the tab bar,
+   centred in that space and scrolling inside it. */
+@media (max-width: 760px) {
+  .direct-app { --sheet-top: calc(max(12px, env(safe-area-inset-top)) + 8px); --sheet-bottom: calc(var(--dock-height, 64px) + var(--dock-bottom, 12px) + 8px); }
+  .direct-app dialog:modal { position: fixed; top: var(--sheet-top); bottom: var(--sheet-bottom); margin-block: auto; max-height: calc(100dvh - var(--sheet-top) - var(--sheet-bottom)); }
+}
+
+/* A sheet's title and close button stay put; only its content scrolls. */
+.direct-confirm.modal { --modal-pad: 24px; }
+.direct-confirm.modal .modal-body > .modal-header:first-child { position: sticky; top: 0; z-index: 4; margin: calc(-1 * var(--modal-pad)) calc(-1 * var(--modal-pad)) 16px; padding: var(--modal-pad) var(--modal-pad) 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+@media (max-width: 760px) { .direct-confirm.modal { --modal-pad: 20px; } }
+
+/* A VM whose creation was interrupted: say so before any power control. */
+.machine-row-text .unfinished-note { color: var(--warning, #e9c46a); font-size: 13px; }
+.unfinished-setup { display: grid; gap: 10px; padding: 0 0 18px; border-bottom: 1px solid var(--line); }
+.unfinished-setup h2 { margin: 0; font-size: 17px; color: var(--warning, #e9c46a); }
+.unfinished-setup p { margin: 0; color: var(--soft); }

@@ -314,6 +314,17 @@ open with focus on the sheet itself, not on their close or Cancel button (no
 ring that looks selected). The WebKit layout() check fails on offset stacked
 buttons, touching side-by-side buttons and a focused button in an open sheet.
 47/47 at 390 and 1440 px; installed on the iPhone.
+Second field test (2026-12-21, home Proxmox, owner-approved): guide steps 1-8,
+connection, device key, definition, creation of VM 9001 through the wizard,
+terminal, snapshot then restore (file content rolled back) all passed. Found
+and fixed locally (ADR 0149): Open terminal refused after a snapshot/rollback
+(creation-digest pin); interrupted creations left an unflagged VM (now flagged
+in Machines with Finish setup / Delete VM, and a leave confirmation). Also:
+sheets sit between the Dynamic Island and the tab bar with a fixed header,
+hover styles only apply to real pointers, docs/privacy.md for App Store
+Connect. Open on the server: VM 9001 (provisioned) and VM 9002 (interrupted
+creation, stopped) still to delete from the app, then the guide's removal step.
+Build 3 in App Store Connect predates these fixes; the beta uses a new build.
 Next task: owner recreates the Proxmox setup with the updated guide and runs
 a full creation through the wizard, snapshots and terminal on the device.
 

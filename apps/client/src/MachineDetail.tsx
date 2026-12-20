@@ -17,12 +17,15 @@ type Props = {
   onBack: () => void;
   onPower: (action: "start" | "shutdown") => void;
   onSnapshots: () => void;
+  /** VMAnyware cloned this VM but its setup never finished, so it cannot start. */
+  unfinished?: "resumable" | "failed";
+  onUnfinished?: (mode: "resume" | "delete") => void;
   /** The managed environment for this machine, when VMAnyware created it. */
   environment: ReactNode;
 };
 
 /** One machine: its state first, then the actions that apply to it. */
-export function MachineDetail({ machine, missing, powerDisabled, onBack, onPower, onSnapshots, environment }: Props) {
+export function MachineDetail({ machine, missing, powerDisabled, onBack, onPower, onSnapshots, environment, unfinished, onUnfinished }: Props) {
   // iOS back gesture: a horizontal swipe that starts at the left screen edge.
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const start = (event: TouchEvent) => { const touch = event.touches[0]; swipe.current = touch && touch.clientX <= 28 ? { x: touch.clientX, y: touch.clientY } : null; };
@@ -38,8 +41,16 @@ export function MachineDetail({ machine, missing, powerDisabled, onBack, onPower
         <h1>{machineName(machine)}</h1>
         <p><span className={`machine-state power-${powerKey(machine.status)}`} aria-hidden="true" />{powerLabel(machine.status)}</p>
       </header>
+      {unfinished && <section className="unfinished-setup" aria-labelledby="unfinished-setup-heading">
+        <h2 id="unfinished-setup-heading">{t("Setup not finished")}</h2>
+        <p>{unfinished === "resumable" ? t("VMAnyware created this VM but its setup was interrupted, so it cannot start yet. Finish the setup, or delete the VM.") : t("This setup stopped with an error and cannot resume. Delete the VM, then create the environment again.")}</p>
+        <div className="actions-row">
+          {unfinished === "resumable" && <button type="button" className="primary" aria-haspopup="dialog" onClick={() => onUnfinished?.("resume")}><Icon name="play" size={20} />{t("Finish setup")}</button>}
+          <button type="button" className="danger" aria-haspopup="dialog" onClick={() => onUnfinished?.("delete")}><Icon name="trash" size={20} />{t("Delete VM")}</button>
+        </div>
+      </section>}
       <div className="detail-actions">
-        {machine.status === "stopped" && <button type="button" className="primary" disabled={powerDisabled} onClick={() => onPower("start")}><Icon name="play" size={20} />{t("Start")}</button>}
+        {machine.status === "stopped" && !unfinished && <button type="button" className="primary" disabled={powerDisabled} onClick={() => onPower("start")}><Icon name="play" size={20} />{t("Start")}</button>}
         {machine.status === "running" && <button type="button" disabled={powerDisabled} onClick={() => onPower("shutdown")}><Icon name="power" size={20} />{t("Shut down")}</button>}
         <button type="button" aria-haspopup="dialog" onClick={onSnapshots}><Icon name="camera" size={20} />{t("Snapshots")}</button>
       </div>

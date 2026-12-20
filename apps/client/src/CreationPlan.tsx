@@ -24,13 +24,17 @@ type Selection = { key: "definition" | "template" | "disk" | "storage" | "bridge
 type Step = 1 | 2 | 3 | 4 | 5 | 6;
 const STEPS = ["Source", "Destination", "Plan", "Template checks", "Approval", "Provisioning"] as const;
 
-export function CreationPlan({ resources, recreation, nodePicker }: { resources: CreationOptions; recreation?: Recreation | null; nodePicker?: ReactNode }) {
+export function CreationPlan({ resources, recreation, nodePicker, onUnfinished }: { resources: CreationOptions; recreation?: Recreation | null; nodePicker?: ReactNode; onUnfinished?: (vmid: number | null) => void }) {
   const [step, setStep] = useState<Step>(1);
   const [definitions, setDefinitions] = useState<Definition[]>([]);
   const [definitionsReady, setDefinitionsReady] = useState(false);
   const [fields, setFields] = useState({ definition: recreation?.mapping.definitionName ?? "", template: "", storage: "", bridge: "", vlan: "", vmid: "", disk: recreation?.mapping.diskDevice ?? "scsi0", user: recreation?.mapping.guestUser ?? "debian" });
   const [plan, setPlan] = useState<Plan | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [attestation, setAttestation] = useState(blankAttestation), [review, setReview] = useState<Review | null>(null);
+  // Once the clone is sent, the VM exists: leaving now leaves it half set up.
+  const unfinishedVmid = review && !["review", "provisioned", "cancelled", "acknowledged"].includes(review.phase) ? review.target.vmid : null;
+  const reportUnfinished = useRef(onUnfinished); reportUnfinished.current = onUnfinished;
+  useEffect(() => { reportUnfinished.current?.(unfinishedVmid); }, [unfinishedVmid]);
   const [cloneConsent, setCloneConsent] = useState(false);
   const active = useRef(true), reading = useRef(false);
   useEffect(() => {

@@ -384,9 +384,9 @@ impl DirectProxmox {
                 .ok_or_else(|| "Deletion/retirement or missing identity prevents SSH preparation for this saved instance.".to_string())
         })?;
         let network = provider
-            .guest_network(&source)
+            .environment_guest_network(&source)
             .await?
-            .ok_or("No freshly verified guest address is available.")?;
+            .ok_or("The guest reports no usable IPv4 address on the VM's network card yet.")?;
         self.provider(connection)?;
         Ok(EnvironmentSsh {
             target: GuestSshTarget::from_operation(&source, &network)?,

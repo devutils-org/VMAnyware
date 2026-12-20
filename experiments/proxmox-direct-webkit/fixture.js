@@ -516,6 +516,23 @@
         && Math.abs(box.width - bounds[0].width) < 1 && Math.abs(box.top - bounds[0].top) < 1),
       `Mobile navigation targets differ: ${JSON.stringify(bounds.map(({ width, height, top }) => ({ width, height, top })))}`);
     }
+    // On a phone an open sheet stays clear of the tab bar.
+    const dock = document.querySelector(".direct-navigation");
+    if (innerWidth <= 760 && dock?.getClientRects().length) for (const sheet of document.querySelectorAll("dialog[open]")) {
+      const r = sheet.getBoundingClientRect();
+      if (!r.height) continue;
+      assert(r.bottom <= dock.getBoundingClientRect().top + 1, `Sheet runs under the tab bar (${Math.round(r.bottom)} > ${Math.round(dock.getBoundingClientRect().top)})`);
+      assert(r.top >= 8, `Sheet touches the top edge: ${sheet.className} top ${Math.round(r.top)} height ${Math.round(r.height)} vh ${innerHeight}`);
+    }
+    // A scrolled sheet keeps its close button on screen.
+    for (const sheet of document.querySelectorAll("dialog[open]")) {
+      const close = sheet.querySelector(".modal-header .icon");
+      if (!close || sheet.scrollHeight <= sheet.clientHeight + 4) continue;
+      const keep = sheet.scrollTop; sheet.scrollTop = sheet.scrollHeight;
+      const c = close.getBoundingClientRect(), r = sheet.getBoundingClientRect();
+      sheet.scrollTop = keep;
+      assert(c.top >= r.top - 1 && c.bottom <= r.bottom + 1, "Close button scrolls away with the sheet content");
+    }
     // No control in an open sheet looks selected before it is used.
     for (const sheet of document.querySelectorAll("dialog[open]")) assert(!sheet.querySelector("button:focus-visible, button:focus"), `A sheet opened with a focused button: "${sheet.querySelector("button:focus")?.textContent.trim() || sheet.querySelector("button:focus")?.getAttribute("aria-label")}"`);
     // Sibling buttons stacked one under the other share their left edge;
@@ -838,6 +855,18 @@
         const settings=await dialogFor("Clear history");settings.querySelector("input").click();await pause();button("Clear completed history");await wait(()=>!recovery(),"retired original history release");assert(cleanupRecord.canonicalYaml.includes("apiVersion: vmanyware.dev/v1")&&cleanupFreezes===1&&deletionDispatches===1&&confirmations===0,"Cleanup lost definition or resent creation/deletion");
         button("Disconnect");await wait(()=>document.getElementById("pve-url"),"offline cleaned source");await wait(()=>document.querySelector(".direct-environments article")?.textContent.includes("Instance deleted and retired"),"offline incomplete retirement");layout();window.webkit.messageHandlers.result.postMessage({ok:true,message:`${reconciliationScenario?"Deletion reconciliation":"Incomplete cleanup"} ${cleanupLost?"lost":"normal"} React/WebKit ${innerWidth}px: separate freeze/destructive consent, no readiness claim, one deletion, explicit task recovery, independent retirement, history release and offline definition retention pass.`});return;
       }
+      if(recoveryScenario && !cleanupScenario) {
+        // The interrupted creation is flagged where the VM is listed, with its way out.
+        button("Machines"); await pause();
+        const rows=[...document.querySelectorAll(".direct-machines article")], row=rows.find(article=>article.textContent.includes("Debian test"));
+        assert(row?.textContent.includes("Setup not finished"),"Unfinished creation not flagged in Machines");
+        await openMachine(rows.indexOf(row));
+        const notice=document.querySelector(".unfinished-setup");
+        assert(notice&&notice.textContent.includes("cannot resume")&&!notice.textContent.includes("Finish setup"),"Failed setup offered to resume");layout();await capture("unfinished-setup");
+        button("Delete VM");await wait(()=>document.querySelector("dialog.unfinished-creation[open] .creation-recovery"),"cleanup sheet from the machine");layout();
+        document.querySelector("dialog.unfinished-creation .modal-header .icon").click();await wait(()=>!document.querySelector("dialog.unfinished-creation"),"cleanup sheet closed");
+        document.querySelector(".back-button").click();await pause();
+      }
       if(recoveryScenario) {
         const recovery=()=>document.querySelector(".creation-recovery");await wait(()=>recovery(),"incomplete creation recovery panel");
         button("Inspect incomplete creation");await wait(()=>recovery().querySelector(".deletion-review"),"owned cleanup scope");assert(recovery().textContent.includes("local-lvm:vm-201-disk-0")&&recovery().textContent.includes("actual deletion requires separate")&&!recovery().querySelector(".deletion-review button,.deletion-review input"),"Read-only recovery allowed mutation or hid scope");layout();
@@ -957,6 +986,9 @@
           setVisibility("hidden");button("Approve and provision environment");await wait(()=>guided()?.textContent.includes("Pause guided provisioning"),"active workflow");await new Promise(resolve=>setTimeout(resolve,2800));assert(workflowAdvances===0,"Workflow advanced while hidden");
           online=false;setVisibility("visible");await new Promise(resolve=>setTimeout(resolve,2600));assert(workflowAdvances===0,"Workflow advanced while offline");online=true;window.dispatchEvent(new Event("online"));await wait(()=>releaseWorkflowStep,"first deferred workflow step");const pauseButton=[...guided().querySelectorAll("button")].find(button=>button.textContent==="Pause guided provisioning");assert(!pauseButton.disabled,"Pause disabled while step pending");button("Pause guided provisioning");await wait(()=>guided()?.textContent.includes("Review remaining provisioning"),"paused workflow");releaseWorkflowStep();await pause();assert(actionRecord.workflow.phase==="paused","Late active response resumed paused workflow");
           const stoppedAdvances=workflowAdvances;setVisibility("hidden");setVisibility("visible");await new Promise(resolve=>setTimeout(resolve,2600));assert(workflowAdvances===stoppedAdvances,"Paused workflow advanced");
+          // Leaving after the clone asks first: the VM exists but cannot start yet.
+          document.querySelector(".creation-modal .panel-header .icon").click();await wait(()=>[...document.querySelectorAll("dialog[open] h2")].some(h=>h.textContent==="Leave setup unfinished?"),"leave confirmation");layout();await capture("leave-unfinished");
+          button("Continue setup");await wait(()=>![...document.querySelectorAll("dialog[open] h2")].some(h=>h.textContent==="Leave setup unfinished?"),"setup kept open");assert(document.querySelector(".creation-modal[open]")&&guided(),"Continuing closed the creation");
           button("Review remaining provisioning");await wait(()=>approve(),"remaining effects review");assert(approve().disabled&&![...guided().querySelectorAll("input")].some(input=>input.checked),"Remaining workflow retained consent");
           guided().querySelectorAll("input")[0].click();guided().querySelectorAll("input")[1].click();await wait(()=>!approve().disabled,"renewed workflow consent");button("Approve and provision environment");await wait(()=>guided()?.textContent.includes("Pause guided provisioning"),"resumed workflow");
           for(let index=0;index<15&&actionRecord.workflow.phase==="active";index++){const count=workflowAdvances;setVisibility("visible");await wait(()=>workflowAdvances>count||actionRecord.workflow.phase!=="active","guided retained progress");if(guided()&&actionRecord.workflow.phase==="active"){const stages=guided().querySelectorAll(".workflow-stages > li");assert(stages.length===9&&guided().querySelectorAll(".workflow-stages > li.running").length<=1,"Stage list missing or unstable during polling");assert(!guided().textContent.includes("Recording provisioning progress"),"Background polling flashed a busy line");}}
