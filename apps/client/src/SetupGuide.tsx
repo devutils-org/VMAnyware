@@ -39,12 +39,14 @@ pvesh get /cluster/nextid --vmid "$VMID" >/dev/null || { echo "VMID $VMID is alr
 mkdir -p "$DIR"; cd "$DIR"
 [ -e "$IMAGE" ] || curl --fail --location --proto '=https' --output "$IMAGE" "$BASE/$IMAGE"
 echo "$SHA512  $IMAGE" | sha512sum --check
-cp --no-clobber "$IMAGE" prepared-agent.qcow2
-LIBGUESTFS_BACKEND=direct virt-customize --format qcow2 -a prepared-agent.qcow2 \\
+PREPARED="prepared-$VMID.qcow2"
+[ ! -e "$PREPARED" ] || { echo "$DIR/$PREPARED already exists: remove it or choose another template number"; exit 1; }
+cp "$IMAGE" "$PREPARED"
+LIBGUESTFS_BACKEND=direct virt-customize --format qcow2 -a "$PREPARED" \\
   --install qemu-guest-agent --run-command 'systemctl enable qemu-guest-agent'
 qm create "$VMID" --name "vmanyware-debian13-\${BUILD%%-*}" --memory 2048 --cores 2 \\
   --ostype l26 --agent enabled=1 --scsihw virtio-scsi-pci --net0 "virtio,bridge=$BRIDGE"
-qm set "$VMID" --scsi0 "$STORAGE:0,import-from=$DIR/prepared-agent.qcow2"
+qm set "$VMID" --scsi0 "$STORAGE:0,import-from=$DIR/$PREPARED"
 qm disk resize "$VMID" scsi0 8G
 qm set "$VMID" --ide2 "$STORAGE:cloudinit"
 qm set "$VMID" --boot order=scsi0 --serial0 socket --vga serial0
@@ -80,13 +82,15 @@ pveum user token add ${v.user}@pve ${v.token} --privsep 1`,
     body: [
       { en: "Each role holds only the privileges one part of the app needs: clone the template, set up and power a machine, use the storage and the network, take snapshots, and check a deletion.", fr: "Chaque rôle ne contient que les privilèges dont une partie de l'app a besoin : cloner le template, configurer et allumer une machine, utiliser le stockage et le réseau, faire des snapshots, et vérifier une suppression." },
     ],
-    code: () => `pveum role add VMAnywareSource --privs 'VM.Audit VM.Clone'
-pveum role add VMAnywareCreate --privs 'VM.Audit VM.Allocate VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Cloudinit VM.Config.Options VM.PowerMgmt VM.GuestAgent.Unrestricted'
-pveum role add VMAnywareSnapshot --privs 'VM.Snapshot VM.Snapshot.Rollback'
-pveum role add VMAnywareStorage --privs 'Datastore.Audit Datastore.AllocateSpace'
-pveum role add VMAnywareStorageDelete --privs 'Datastore.Allocate'
-pveum role add VMAnywareBridge --privs 'SDN.Use SDN.Audit'`,
-    after: [{ en: "If a role already exists, Proxmox says so and keeps it: you can go on.", fr: "Si un rôle existe déjà, Proxmox le signale et le garde : vous pouvez continuer." }] },
+    code: () => `role() { pveum role add "$1" --privs "$2" 2>/dev/null || pveum role modify "$1" --privs "$2"; }
+role VMAnywareSource 'VM.Audit VM.Clone'
+role VMAnywareCreate 'VM.Audit VM.Allocate VM.Config.CPU VM.Config.Memory VM.Config.Disk VM.Config.Network VM.Config.Cloudinit VM.Config.Options VM.PowerMgmt VM.GuestAgent.Unrestricted'
+role VMAnywareSnapshot 'VM.Snapshot VM.Snapshot.Rollback'
+role VMAnywareStorage 'Datastore.Audit Datastore.AllocateSpace'
+role VMAnywareStorageDelete 'Datastore.Allocate'
+role VMAnywareBridge 'SDN.Use SDN.Audit'
+pveum role list | grep VMAnyware`,
+    after: [{ en: "If a role already exists, its privileges are reset to exactly this list, so running this step again is safe. The last line lists the six roles.", fr: "Si un rôle existe déjà, ses privilèges sont remis exactement à cette liste : relancer l'étape est donc sans risque. La dernière ligne liste les six rôles." }] },
   { id: "grants", title: { en: "Give the rights", fr: "Donner les droits" },
     body: [
       { en: "Each right is given to both the user and the token, because a token only gets what both have. --propagate 0 keeps each right to its exact path.", fr: "Chaque droit est donné à la fois à l'utilisateur et au token, car un token n'obtient que ce que les deux ont. --propagate 0 limite chaque droit à son chemin exact." },
