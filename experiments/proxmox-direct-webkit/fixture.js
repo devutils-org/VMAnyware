@@ -480,7 +480,34 @@
     assert(rows[index], `Machine row ${index} missing`); rows[index].click();
     await wait(() => document.querySelector(".machine-detail .detail-actions"), "machine screen");
   }
+  // A bordered box drawn inside another bordered box: sections inside a panel
+  // or sheet are separated by lines, not boxed again.
+  const boxed = element => {
+    const style = getComputedStyle(element);
+    if (["Top", "Right", "Bottom", "Left"].every(side => parseFloat(style[`border${side}Width`]) >= 1 && !/rgba\(.*, 0\)$|transparent/.test(style[`border${side}Color`]))) return true;
+    // A rounded filled surface reads as a box too, unless it is a faint tint.
+    const fill = style.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
+    return parseFloat(style.borderTopLeftRadius) >= 8 && (fill.length < 4 ? 1 : fill[3]) > 0.12 && !style.backgroundImage.includes("gradient");
+  };
+  const BOX_EXEMPT = "button, input, select, textarea, pre, code, kbd, svg, img, .guide-code, .ssh-terminal, .identity-fingerprint, .fingerprint-block, .guide-uses > div, .guide-number, .machine-symbol, .connect-guide li > span, .chip, .server-chip, .key-picker, .identity-public textarea, .session-tab, .just-created";
+  const nestedSeen = new Set();
+  function nestedBoxes() {
+    const found = [];
+    for (const element of document.querySelectorAll("body *")) {
+      // An open modal dialog renders in the top layer, outside its DOM parent's box.
+      if (element.tagName === "DIALOG" || element.closest(BOX_EXEMPT) || !element.getClientRects().length) continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.width < 120 || rect.height < 32 || !boxed(element)) continue;
+      let parent = element.parentElement;
+      while (parent && parent !== document.body && parent.tagName !== "DIALOG" && !(boxed(parent) && !parent.matches(BOX_EXEMPT))) parent = parent.parentElement;
+      if (parent?.tagName === "DIALOG" && !boxed(parent)) continue;
+      if (parent && parent !== document.body) found.push(`${parent.tagName.toLowerCase()}.${[...parent.classList].join(".")} > ${element.tagName.toLowerCase()}.${[...element.classList].join(".")}`);
+    }
+    return found;
+  }
   function layout() {
+    for (const item of nestedBoxes()) nestedSeen.add(item);
+    assert(!nestedSeen.size, `Nested boxes: ${[...nestedSeen].join(" | ")}`);
     assert(document.documentElement.scrollWidth <= innerWidth + 1, "Horizontal overflow");
     const navigation = document.querySelector(".direct-navigation");
     if (navigation && getComputedStyle(navigation).display === "grid") {
@@ -873,6 +900,7 @@
         const select = (id, value) => { const element = document.getElementById(id); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(element, value); element.dispatchEvent(new Event("change", { bubbles: true })); };
         select("plan-definition", "kernel-lab"); select("plan-template", "101"); select("plan-storage", "local-lvm"); select("plan-bridge", "vmbr0"); input("plan-vmid", "201"); if(accessVlan) input("plan-vlan", String(accessVlan)); await pause();
         button("Check creation plan"); await wait(() => document.querySelector(".creation-plan-result"), "native creation plan");
+        await capture("creation-plan-result");
         assert(document.querySelector(".creation-plan-result").textContent.includes("no VM created") && document.querySelector(".creation-plan-result").textContent.includes("Still unverified"), "Plan overstated execution/readiness");
         assert(document.querySelector(".creation-plan-result").textContent.includes("40 GiB") && document.querySelector(".creation-plan-result").textContent.includes("201"), "Plan lost desired resources/target"); layout();
         if (accessVlan) {

@@ -300,7 +300,10 @@ block, "Check again" secondary; terminal Copy/Paste/^C/Disconnect as icon
 buttons above the terminal; Snapshots sheet split into list, form and an
 explicit result screen (highlighted on return). WebKit 47/47 at 390 px plus
 affected scenarios at 1440 px; installed on the iPhone, not yet seen by owner.
-Guide fixes from the list below done too (ADR 0148 follow-up). Remaining: the
+One level of boxes: inside a panel, card or sheet, nested sections (details,
+fieldset, trust/identity cards, lists, snapshot rows) are separated by lines;
+the WebKit layout() check now fails on any bordered or filled rounded box drawn
+inside another (47/47 at 390 and 1440 px). Guide fixes from the list below done too (ADR 0148 follow-up). Remaining: the
 stepped creation sheet.
 
 Backlog from that test, to do after it ends (owner asked to wait):

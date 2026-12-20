@@ -641,12 +641,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .snapshot-toolbar { display: flex; gap: 8px; }
 .snapshot-toolbar .primary { flex: 1; }
 .direct-app .snapshot-toolbar .icon { width: 44px; flex: none; }
-.direct-snapshots .snapshot-item { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.direct-snapshots .snapshot-item { padding: 16px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
 .direct-snapshots .snapshot-item h3 { margin: 0; font-size: 16px; }
 .direct-snapshots .snapshot-item p { margin: 6px 0 0; }
 .direct-snapshots .snapshot-item > button { width: 100%; margin-top: 14px; }
-.snapshot-item.just-created { border-color: var(--running); box-shadow: 0 0 0 1px var(--running) inset; animation: just-created 1.4s cubic-bezier(.22, 1, .36, 1); }
-@keyframes just-created { from { background: color-mix(in srgb, var(--running) 18%, var(--surface)); } }
+.direct-snapshots .snapshot-item.just-created { margin-inline: -12px; padding-inline: 12px; border-radius: 12px; background: color-mix(in srgb, var(--running) 9%, transparent); animation: just-created 1.4s cubic-bezier(.22, 1, .36, 1); }
+@keyframes just-created { from { background: color-mix(in srgb, var(--running) 22%, transparent); } }
 .snapshot-form h3 { margin: 0; font-size: 17px; }
 .snapshot-form label { margin-top: 0; }
 .snapshot-outcome { justify-items: center; text-align: center; padding-block: 24px 4px; }
@@ -670,3 +670,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .setup-guide .guide-problems { grid-column: 1 / -1; padding: 12px 14px; border: 1px solid #ec8a7360; border-radius: var(--radius-control); background: #ec8a730f; }
 .setup-guide .guide-problems p { margin: 0; color: var(--danger); font-size: 13px; }
 .setup-guide .guide-problems p + p { margin-top: 6px; }
+
+/* ---------- one level of boxes: inside a panel, card or sheet, sections are separated by lines ---------- */
+:is(.panel, .connect-card, dialog, .modal, .direct-operation, .server-summary, .list-group, .sessions, .trust-card, .identity-card) :is(details, fieldset, .trust-card, .identity-card, .summary-card, .timeline-list, .table, .list) {
+  border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; padding-inline: 0; margin-inline: 0;
+}
+:is(.panel, .connect-card, dialog, .modal, .direct-operation, .server-summary, .list-group, .sessions) :is(.consent, .result, .notice, .banner) { border-color: transparent; }
+:is(.panel, .connect-card, dialog, .modal) fieldset { padding-top: 16px; }
+:is(.panel, .connect-card, dialog, .modal) fieldset > legend { float: left; width: 100%; padding: 0; margin-bottom: 8px; }
+:is(.panel, .connect-card, dialog, .modal) details[open] { padding-bottom: 12px; }
