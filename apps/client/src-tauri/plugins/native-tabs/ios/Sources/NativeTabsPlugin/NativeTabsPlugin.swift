@@ -20,55 +20,84 @@ struct SetTabsArgs: Decodable {
   let hidden: Bool
 }
 
-/// Covers the web view, but only the tab bar takes touches.
-final class PassthroughView: UIView {
-  weak var tabBar: UITabBar?
+/// The system UITabBar pinned to the bottom of the web view. On iOS 26+ UIKit draws
+/// the Liquid Glass bar and its selection lens (drag, stretch, magnify) as in
+/// Apple's apps. Taps outside the glass capsule reach the page underneath.
+final class SystemTabBarView: UIView {
+  static let accent = UIColor(red: 0.663, green: 0.671, blue: 1, alpha: 1)
+  static let ink = UIColor(white: 1, alpha: 0.72)
 
-  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    guard let hit = super.hitTest(point, with: event), let tabBar = tabBar,
-      hit.isDescendant(of: tabBar)
-    else { return nil }
-    return hit
+  let bar = UITabBar()
+
+  init() {
+    super.init(frame: .zero)
+    // The app is always dark: keep light ink on the glass.
+    overrideUserInterfaceStyle = .dark
+    bar.tintColor = Self.accent
+    bar.unselectedItemTintColor = Self.ink
+    let appearance = UITabBarAppearance()
+    for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
+      layout.normal.iconColor = Self.ink
+      layout.normal.titleTextAttributes = [.foregroundColor: Self.ink]
+      layout.selected.iconColor = Self.accent
+      layout.selected.titleTextAttributes = [.foregroundColor: Self.accent]
+    }
+    bar.standardAppearance = appearance
+    bar.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(bar)
+    NSLayoutConstraint.activate([
+      bar.leadingAnchor.constraint(equalTo: leadingAnchor),
+      bar.trailingAnchor.constraint(equalTo: trailingAnchor),
+      bar.topAnchor.constraint(equalTo: topAnchor),
+      bar.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  func install(in host: UIView) {
+    translatesAutoresizingMaskIntoConstraints = false
+    host.addSubview(self)
+    NSLayoutConstraint.activate([
+      leadingAnchor.constraint(equalTo: host.leadingAnchor),
+      trailingAnchor.constraint(equalTo: host.trailingAnchor),
+      bottomAnchor.constraint(equalTo: host.bottomAnchor),
+    ])
+  }
+
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    bar.point(inside: convert(point, to: bar), with: event)
   }
 }
 
-/// An empty, transparent tab page. The web content shows through it.
-final class TabPage: UIViewController {
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    view.backgroundColor = .clear
-  }
-}
-
-class NativeTabsPlugin: Plugin, UITabBarControllerDelegate {
-  private var host: PassthroughView?
-  private var controller: UITabBarController?
+class NativeTabsPlugin: Plugin, UITabBarDelegate {
+  private var view: SystemTabBarView?
   private var tabs: [TabArgs] = []
+  private var compact = false
 
   @objc public func setTabs(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SetTabsArgs.self)
     DispatchQueue.main.async {
-      guard let controller = self.attach() else {
+      guard let view = self.attach() else {
         invoke.reject("No view to attach the tab bar to")
         return
       }
       if args.tabs.map(\.id) != self.tabs.map(\.id) {
-        controller.viewControllers = args.tabs.map { _ in TabPage() }
+        view.bar.setItems(args.tabs.enumerated().map { index, _ in UITabBarItem(title: nil, image: nil, tag: index) }, animated: false)
       }
-      for (page, tab) in zip(controller.viewControllers ?? [], args.tabs) {
-        let item = page.tabBarItem ?? UITabBarItem()
+      for (item, tab) in zip(view.bar.items ?? [], args.tabs) {
         item.title = tab.title
         item.image = UIImage(systemName: tab.symbol)
         item.badgeValue = tab.badge
-        page.tabBarItem = item
       }
       self.tabs = args.tabs
-      if let index = args.tabs.firstIndex(where: { $0.id == args.selected }),
-        controller.selectedIndex != index
+      let items = view.bar.items ?? []
+      if let index = args.tabs.firstIndex(where: { $0.id == args.selected }), items.indices.contains(index),
+        view.bar.selectedItem !== items[index]
       {
-        controller.selectedIndex = index
+        view.bar.selectedItem = items[index]
       }
-      self.host?.isHidden = args.hidden
+      view.isHidden = args.hidden
       invoke.resolve()
     }
   }
@@ -77,51 +106,36 @@ class NativeTabsPlugin: Plugin, UITabBarControllerDelegate {
   @objc public func setCompact(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SetCompactArgs.self)
     DispatchQueue.main.async {
-      guard let bar = self.controller?.tabBar else {
+      guard let view = self.view, args.compact != self.compact else {
         invoke.resolve()
         return
       }
-      let scale: CGFloat = 0.8
+      self.compact = args.compact
+      let scale: CGFloat = 0.86
       let target: CGAffineTransform = args.compact
-        ? CGAffineTransform(translationX: 0, y: bar.bounds.height * (1 - scale) / 2).scaledBy(x: scale, y: scale)
+        ? CGAffineTransform(translationX: 0, y: view.bounds.height * (1 - scale) / 2).scaledBy(x: scale, y: scale)
         : .identity
-      UIView.animate(
-        withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0,
-        options: [.allowUserInteraction, .beginFromCurrentState]
-      ) {
-        bar.transform = target
+      let duration = UIAccessibility.isReduceMotionEnabled ? 0 : 0.24
+      UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
+        view.transform = target
       }
       invoke.resolve()
     }
   }
 
-  private func attach() -> UITabBarController? {
-    if let controller = controller { return controller }
-    guard let root = manager.viewController else { return nil }
-    let host = PassthroughView(frame: root.view.bounds)
-    host.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    host.backgroundColor = .clear
-    let controller = UITabBarController()
-    controller.delegate = self
-    controller.view.backgroundColor = .clear
-    controller.view.frame = host.bounds
-    controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    controller.overrideUserInterfaceStyle = .dark
-    controller.tabBar.tintColor = UIColor(red: 0.663, green: 0.671, blue: 1, alpha: 1)
-    root.addChild(controller)
-    host.addSubview(controller.view)
-    root.view.addSubview(host)
-    controller.didMove(toParent: root)
-    host.tabBar = controller.tabBar
-    self.host = host
-    self.controller = controller
-    return controller
+  private func attach() -> SystemTabBarView? {
+    if let view = view { return view }
+    guard let host = manager.viewController?.view else { return nil }
+    let view = SystemTabBarView()
+    view.bar.delegate = self
+    view.install(in: host)
+    self.view = view
+    return view
   }
 
-  func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
-    let index = tabBarController.selectedIndex
-    guard tabs.indices.contains(index) else { return }
-    trigger("select", data: ["id": tabs[index].id])
+  func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+    guard tabs.indices.contains(item.tag) else { return }
+    trigger("select", data: ["id": tabs[item.tag].id])
   }
 }
 

@@ -12,13 +12,15 @@ app get from the system tab bar.
 ## Decision
 
 Add a small local Tauri plugin, `apps/client/src-tauri/plugins/native-tabs`
-(`tauri-plugin-native-tabs`). On iOS, its Swift part adds a `UITabBarController` over
-the web view, as a child of the root view controller, with one empty, transparent page
-per tab. The controller gives the bar its system size and insets. A host view passes
-through every touch that does not land on the bar.
+(`tauri-plugin-native-tabs`). On iOS, its Swift part pins a bare system `UITabBar`
+to the bottom of the web view, as the owner's TrickTrack app does. Over the web view
+itself, the Liquid Glass bar and its selection lens sample the page; an earlier
+`UITabBarController` with empty transparent pages left the lens over blank layers,
+so it did not read as glass (changed on 2026-12-20). Touches outside the glass
+capsule reach the page.
 The web app stays the only owner of navigation state. One `set_tabs` command sends
 the tabs (id, title, SF Symbol, badge), the selected tab and whether the bar is
-hidden. A tap is reported as a `select` plugin event. `set_compact` scales the bar to 0.8,
+hidden. A tap is reported as a `select` plugin event. `set_compact` scales the bar to 0.86,
 anchored to its bottom edge, while the page scrolls down, and restores it on the way
 up, near the top, or on a view change, as Instagram does.
 
