@@ -10,6 +10,7 @@ import { CreationCloudInit, type CloudInitStage } from "./CreationCloudInit";
 import { useRefreshListener } from "./pullRefresh";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
+import { t } from "./i18n";
 import { CreationCpuMemory, type ResourceStage } from "./CreationCpuMemory";
 import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
 import { invoke } from "@tauri-apps/api/core";
@@ -23,11 +24,11 @@ const inProgress = (operation: Operation) => ["submitting", "running"].includes(
 const needsRecovery = (operation: Operation) => operation.action === "create" && !!operation.creationConfirmed && operation.phase === "failed";
 const HISTORY_PAGE = 5;
 const sections = [
-  { key: "attention", title: "Needs attention" },
-  { key: "running", title: "In progress" },
-  { key: "done", title: "History" },
+  { key: "attention", title: t("Needs attention") },
+  { key: "running", title: t("In progress") },
+  { key: "done", title: t("History") },
 ] as const;
-const actionLabel = (action: Operation["action"]) => action === "create" ? "Create environment" : action === "start" ? "Start" : action === "snapshot" ? "Create snapshot of" : action === "restore" ? "Restore" : "Shut down";
+const actionLabel = (action: Operation["action"]) => action === "create" ? t("Create environment") : action === "start" ? t("Start") : action === "snapshot" ? t("Create snapshot of") : action === "restore" ? t("Restore") : t("Shut down");
 
 /** A deletion recorded with its managed environment, shown read-only in Activity. */
 type Deletion = { instanceId: string; endpoint: string; name: string; target: { node: string; vmid: number }; deletionAttempt?: { id: string; phase: string; submittedAt: number; retiredAt: number | null; note: string } | null };
@@ -233,14 +234,14 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
         {operation.action === "create" && ["resources_configured","disk_configured","cloud_init_configured"].includes(operation.phase) && <CreationPrimaryDisk operation={operation} connectionId={connectionId} onUpdate={update} />}
         {operation.action === "create" && ["disk_configured","cloud_init_configured"].includes(operation.phase) && <CreationCloudInit operation={operation} connectionId={connectionId} onUpdate={update} />}
         </details>}
-        {operation.upid && <details><summary>{operation.action === "create" ? "Clone task details" : "Task details"}</summary><p className="mono">{operation.upid}</p><p className="hint">Historical task result; refresh the machine list to see its current state.</p></details>}
+        {operation.upid && <details><summary>{operation.action === "create" ? t("Clone task details") : t("Task details")}</summary><p className="mono">{operation.upid}</p><p className="hint">Historical task result; refresh the machine list to see its current state.</p></details>}
   </>;
-  const history = <section className="panel direct-actions" aria-label="Activity">
-    <header className="panel-header"><h2>Activity</h2><button type="button" className="icon" aria-label="Refresh history" title="Refresh activity" onClick={() => void loadHistory()} disabled={working}><Icon name="refresh" /><span className="sr-only">Refresh history</span></button></header>
-    <div className="panel-body"><p className="section-description">Track actions requested from this device: creation, power changes and snapshots. Unfinished actions stay here so you can check their outcome.</p>
-      {working && !review && <p role="status">Preparing or updating the action…</p>}
+  const history = <section className="direct-actions" aria-label="Activity">
+    <div className="activity-toolbar"><p>{t("What this device asked Proxmox to do.")}</p><button type="button" className="icon" title={t("Refresh")} onClick={() => void loadHistory()} disabled={working}><Icon name="refresh" /><span className="sr-only">Refresh history</span></button></div>
+    <div className="stack">
+      {working && !review && <p role="status">{t("Updating…")}</p>}
       {error && <p role="alert" className="error">{error}</p>}
-      {!operations.length && !deletions.length && <p>No recorded actions for this Proxmox server on this device.</p>}
+      {!operations.length && !deletions.length && <div className="empty"><h3>{t("Nothing yet")}</h3><p>{t("Starting, shutting down, snapshots and creations appear here.")}</p></div>}
       {sections.map(section => {
         const items = groups[section.key], shown = section.key === "done" ? items.slice(0, historyLimit) : items;
         if (!items.length) return null;
@@ -253,19 +254,19 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
         </section>;
       })}
       {deletions.length > 0 && <section className="activity-section deletions" aria-label="Deletions">
-        <h3 className="activity-section-title">Deletions<span className="chip">{deletions.length}</span></h3>
+        <h3 className="activity-section-title">{t("Deletions")}<span className="chip">{deletions.length}</span></h3>
         {deletions.map(record => { const attempt = record.deletionAttempt!; return <details className="direct-operation compact" key={attempt.id}>
-          <summary><span className="activity-summary-title">Delete {record.name || `machine ${record.target.vmid}`}</span>
+          <summary><span className="activity-summary-title">{t("Delete")} {record.name || t("machine {vmid}", { vmid: record.target.vmid })}</span>
             <span className={`chip state ${attempt.phase === "deleted" ? "succeeded" : attempt.phase}`}>{attempt.phase === "deleted" ? "deleted" : attempt.phase}</span>
             <span className="activity-summary-meta mono">{record.target.vmid} · {new Date(attempt.submittedAt * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span></summary>
-          <p>Requested {when(attempt.submittedAt)}.</p>
+          <p>{t("Requested {when}.", { when: when(attempt.submittedAt) })}</p>
           <p className="mono">{record.target.node} · {record.target.vmid}</p>
           <p>{attempt.note}</p>
-          {attempt.retiredAt && <p>Absence verified {when(attempt.retiredAt)}.</p>}
-          <p className="hint">Follow or recover this deletion from Managed environments. Its definition stays saved there for recreation.</p>
+          {attempt.retiredAt && <p>{t("Absence verified {when}.", { when: when(attempt.retiredAt) })}</p>}
+          <p className="hint">{t("Its definition stays in Library, ready to recreate it.")}</p>
         </details>; })}
       </section>}
-      {operations.some(terminal) && <DialogButton label="Clear history" title="Clear completed history?" detail="On this device, for this server" disabled={working}>{close => <form className="stack" onSubmit={event => void clearHistory(event).then(done => { if (done) close(); })}>
+      {operations.some(terminal) && <DialogButton label={t("Clear history")} title={t("Clear completed history?")} detail={t("On this device, for this server")} disabled={working}>{close => <form className="stack" onSubmit={event => void clearHistory(event).then(done => { if (done) close(); })}>
         <label className="check"><input type="checkbox" checked={clearConfirmed} onChange={event => setClearConfirmed(event.target.checked)} disabled={working} />Clear provisioned, completed, failed, cancelled and acknowledged records for this server from this device, while saved environments and their original definitions remain retained. Unfinished actions and all dispatched incomplete creations, including failed or acknowledged ones, will be kept for recovery.</label>
         {error && <p role="alert" className="error">{error}</p>}
         <div className="direct-confirm-buttons"><button type="button" onClick={close}>Cancel</button><button type="submit" className="danger" disabled={!clearConfirmed || working}>Clear completed history</button></div>
@@ -275,15 +276,15 @@ export function DirectActions({ connectionId, endpoint, request, historyHost, on
   return <>
     {historyHost && createPortal(history, historyHost)}
     <dialog ref={dialog} className="direct-confirm action-review" onCancel={event => { event.preventDefault(); if (!working) void finishReview(false); }} aria-labelledby="direct-confirm-title">
-      {review && <><h2 id="direct-confirm-title">{actionLabel(review.action)} this machine?</h2>
-        <p><strong>{review.name || `Machine ${review.target.vmid}`}</strong></p><p className="mono">{review.endpoint}<br />{review.target.node} · {review.target.vmid} · {review.target.type === "lxc" ? "Container" : "VM"}</p>
-        {review.snapshot && <><p>Snapshot: <strong>{review.snapshot.request.name}</strong></p><p>{review.snapshot.request.description || "No description"}</p><p>Disk state only; no RAM. Application consistency is not guaranteed. A snapshot is not an independent backup.</p></>}
-        {review.restore && <><p>Restore snapshot: <strong>{review.restore.snapshot.name}</strong></p><p>{review.restore.snapshot.description || "No description"} · {when(review.restore.snapshot.createdAt)}</p>
-          <p className="error">Changes made after this snapshot will be lost. This restores disk state only. The machine will remain stopped.</p>
-          <label className="check"><input id="direct-restore-consent" type="checkbox" checked={lossAccepted} onChange={event => setLossAccepted(event.target.checked)} disabled={working} />I accept losing changes since snapshot {review.restore.snapshot.name} on machine {review.target.vmid}.</label></>}
-        <p>{review.action === "restore" ? "Restore only this reviewed snapshot. After completion, independently verify guest contents before resuming work." : review.action === "snapshot" ? "Create this named snapshot using the reviewed configuration and current storage support." : review.action === "shutdown" ? "Request a graceful shutdown. Running work may be interrupted. The app will not force the machine off." : "Start this machine using its current configuration."}</p>
-        <p className="hint">Review expires after two minutes. Once submitted, disconnecting does not cancel the Proxmox task.</p>
-        <div className="direct-confirm-buttons"><button type="button" autoFocus disabled={working} onClick={() => void finishReview(false)}>Cancel</button><button type="button" className={review.action === "shutdown" || review.action === "restore" ? "danger" : "primary"} disabled={working || (review.action === "restore" && !lossAccepted)} onClick={() => void finishReview(true)}>{working ? "Submitting…" : `${actionLabel(review.action)} machine ${review.target.vmid}`}</button></div>
+      {review && <><h2 id="direct-confirm-title">{actionLabel(review.action)} {review.name || t("machine {vmid}", { vmid: review.target.vmid })}?</h2>
+        <p className="mono hint">{new URL(review.endpoint).host} · {review.target.node} · {review.target.vmid} · {review.target.type === "lxc" ? t("Container") : "VM"}</p>
+        {review.snapshot && <><p>{t("Snapshot")}: <strong>{review.snapshot.request.name}</strong>{review.snapshot.request.description ? ` · ${review.snapshot.request.description}` : ""}</p><p className="hint">{t("Disk state only, without memory. A snapshot is not an independent backup.")}</p></>}
+        {review.restore && <><p>{t("Snapshot")}: <strong>{review.restore.snapshot.name}</strong> · {when(review.restore.snapshot.createdAt)}</p>
+          <p className="error">{t("Changes made after this snapshot will be lost. The machine stays stopped afterwards.")}</p>
+          <label className="check"><input id="direct-restore-consent" type="checkbox" checked={lossAccepted} onChange={event => setLossAccepted(event.target.checked)} disabled={working} />{t("I accept losing the changes since {snapshot}.", { snapshot: review.restore.snapshot.name })}</label></>}
+        {review.action === "shutdown" && <p>{t("A clean shutdown: running work may be interrupted, nothing is forced off.")}</p>}
+        <p className="hint">{t("This review expires after two minutes. Disconnecting afterwards does not cancel the task.")}</p>
+        <div className="direct-confirm-buttons"><button type="button" autoFocus disabled={working} onClick={() => void finishReview(false)}>{t("Cancel")}</button><button type="button" className={review.action === "shutdown" || review.action === "restore" ? "danger" : "primary"} disabled={working || (review.action === "restore" && !lossAccepted)} onClick={() => void finishReview(true)}>{working ? t("Sending…") : `${actionLabel(review.action)} ${t("machine {vmid}", { vmid: review.target.vmid })}`}</button></div>
       </>}
     </dialog>
   </>;
@@ -302,7 +303,7 @@ function UnknownOutcome({ operation, disabled, error, onAcknowledge }: { operati
 function TaskAttachment({ operation, disabled, error, onAttach }: { operation: Operation; disabled: boolean; error: string; onAttach: (operation: Operation, upid: string) => Promise<boolean> }) {
   const [upid, setUpid] = useState("");
   return <DialogButton label="Resume tracking with a Proxmox task ID" title="Resume tracking with a task ID" detail={`Machine ${operation.target.vmid} on ${operation.target.node}`} disabled={disabled}>{close => <form className="stack" onSubmit={event => { event.preventDefault(); void onAttach(operation, upid).then(done => { if (done) close(); }); }}>
-    <p>{operation.action === "create" ? `Find the clone task for source template ${operation.creation?.inputs?.request.templateVmid ?? "shown in the retained plan"} in Proxmox. Its UPID identifies the source template, not the new VM.` : "Find the task for this machine and action in Proxmox."} Verify its time and copy its full UPID. Attaching reads the task; it does not submit the action again.</p>
+    <p>{operation.action === "create" ? `Find the clone task for source template ${operation.creation?.inputs?.request.templateVmid ?? "shown in the retained plan"} in Proxmox. Its UPID identifies the source template, not the new VM.` : t("Find the task for this machine and action in Proxmox.")} Verify its time and copy its full UPID. Attaching reads the task; it does not submit the action again.</p>
     <label htmlFor={`task-${operation.id}`}>Matching Proxmox task ID</label><input id={`task-${operation.id}`} value={upid} onChange={event => setUpid(event.target.value)} required maxLength={512} autoCapitalize="none" autoCorrect="off" spellCheck={false} disabled={disabled} />
     {error && <p role="alert" className="error">{error}</p>}
     <div className="direct-confirm-buttons"><button type="button" onClick={close}>Cancel</button><button type="submit" className="primary" disabled={disabled || !upid}>Verify and track this task</button></div>

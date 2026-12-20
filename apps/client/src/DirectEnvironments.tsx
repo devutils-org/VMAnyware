@@ -66,10 +66,10 @@ export function DirectEnvironments({ native, connectionId = null, endpoint = nul
   // On a machine screen, only the live record of that machine on this server.
   const shown = only ? records.filter(record => record.endpoint === endpoint && record.target.node === only.node && record.target.vmid === only.vmid && record.deletionAttempt?.phase !== "deleted") : records;
   if (only && !shown.length && !error) return null;
-  return <section className={`direct-environments${only ? " machine-environment" : " panel"}`} aria-label={t("Managed environments")}>
-    <header className={only ? "list-heading" : "panel-header"}><h2>{only ? t("Environment") : t("Environments")}</h2>{!only && <button type="button" className="icon" title={t("Refresh")} disabled={!native || busy} onClick={() => void load()}><Icon name="refresh" /><span className="sr-only">{t("Refresh environments")}</span></button>}</header>
-    <div className={only ? "stack" : "panel-body stack"}>
-      {!only && <p className="section-description">{t("Machines VMAnyware created from a definition. A deleted one can be recreated from its saved definition.")}</p>}
+  return <section className={`direct-environments${only ? " machine-environment" : ""}`} aria-label={t("Managed environments")}>
+    <header className={`list-heading${only ? "" : " with-action"}`}><h2>{only ? t("Environment") : t("Environments")}</h2>{!only && <button type="button" className="icon" title={t("Refresh")} disabled={!native || busy} onClick={() => void load()}><Icon name="refresh" /><span className="sr-only">{t("Refresh environments")}</span></button>}</header>
+    <div className="stack">
+      {!only && <p className="hint">{t("Machines VMAnyware created from a definition. A deleted one can be recreated from its saved definition.")}</p>}
       {!native && <p>{t("Open the installed app to read saved environments.")}</p>}
       {busy && <p role="status">{t("Reading…")}</p>}
       {error && <div role="alert" className="error"><p>{error}</p></div>}

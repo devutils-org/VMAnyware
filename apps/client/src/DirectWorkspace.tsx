@@ -188,42 +188,42 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
     {!inventory && <main className="connect-screen direct-workspace" hidden={view !== "machines"}>
       <div className="connect-brand"><BrandMark size={48} /><span>VMAnyware</span></div>
     <form className="connect-card" onSubmit={connect} aria-busy={busy}>
-      <h1>Connect to Proxmox</h1>
-      <p>Enter your server details to see your machines.</p>
-      <label htmlFor="pve-url">Proxmox address</label>
+      <h1>{t("Connect to Proxmox")}</h1>
+      <p>{t("Enter your server details to see your machines.")}</p>
+      <label htmlFor="pve-url">{t("Proxmox address")}</label>
       <input id="pve-url" type="url" inputMode="url" value={endpoint} onChange={event => setEndpoint(event.target.value)} placeholder="https://pve.example.com:8006" required disabled={busy} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="pve-url-hint" />
-      <p className="hint" id="pve-url-hint">The HTTPS address of Proxmox itself, usually on port 8006.</p>
-      <label htmlFor="pve-token-id">API token ID</label>
+      <p className="hint" id="pve-url-hint">{t("The HTTPS address of Proxmox itself, usually on port 8006.")}</p>
+      <label htmlFor="pve-token-id">{t("API token ID")}</label>
       <input id="pve-token-id" value={tokenId} onChange={event => setTokenId(event.target.value)} placeholder="user@pve!vmanyware" required disabled={busy} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-      {canStoreToken && hasSavedToken && <label className="check"><input type="checkbox" checked={useSavedToken} onChange={event => { setUseSavedToken(event.target.checked); setRememberToken(false); setSecret(""); }} disabled={busy} />Use the saved token for these connection settings</label>}
-      {!usingSavedToken && <><label htmlFor="pve-token-secret">API token secret</label>
+      {canStoreToken && hasSavedToken && <label className="check"><input type="checkbox" checked={useSavedToken} onChange={event => { setUseSavedToken(event.target.checked); setRememberToken(false); setSecret(""); }} disabled={busy} />{t("Use the saved token for these connection settings")}</label>}
+      {!usingSavedToken && <><label htmlFor="pve-token-secret">{t("API token secret")}</label>
         <input id="pve-token-secret" type="password" value={secret} onChange={event => setSecret(event.target.value)} required disabled={busy} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-        <p className="hint">{canStoreToken ? "Unless you choose secure storage below, the secret is kept only for this connection." : "The token secret is kept only for this connection. It is not saved on this device."}</p>
+        <p className="hint">{canStoreToken ? t("Unless you choose secure storage below, the secret is kept only for this connection.") : t("The token secret is kept only for this connection. It is not saved on this device.")}</p>
       </>}
-      {usingSavedToken && <p className="hint">The app will read the token from secure storage. Uncheck this option to enter another token.</p>}
-      <details className="connection-help"><summary>Where do I find my API token?</summary><p className="hint">In the Proxmox web interface, open Datacenter → Permissions → API Tokens. Use the full token ID (user@realm!token-name) and its secret. The token's permissions determine which machines and actions you can access.</p></details>
+      {usingSavedToken && <p className="hint">{t("The app will read the token from secure storage. Uncheck this option to enter another token.")}</p>}
+      <details className="connection-help"><summary>{t("Where do I find my API token?")}</summary><p className="hint">{t("In the Proxmox web interface, open Datacenter → Permissions → API Tokens. Use the full token ID (user@realm!token-name) and its secret. The token's permissions determine which machines and actions you can access.")}</p></details>
       <details open={saved?.caPem ? true : undefined}>
-        <summary>Private certificate authority</summary>
-        <label htmlFor="pve-ca">Trusted public CA certificate (PEM)</label>
+        <summary>{t("Private certificate authority")}</summary>
+        <label htmlFor="pve-ca">{t("Trusted public CA certificate (PEM)")}</label>
         <textarea id="pve-ca" rows={5} value={caPem} onChange={event => setCaPem(event.target.value)} disabled={busy} maxLength={16384} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="-----BEGIN CERTIFICATE-----" />
-        <p className="hint">For a private Proxmox CA, paste its public certificate obtained through a trusted channel. The address must match the server certificate.</p>
+        <p className="hint">{t("For a private Proxmox CA, paste its public certificate obtained through a trusted channel. The address must match the server certificate.")}</p>
       </details>
-      <label className="check"><input type="checkbox" checked={remember} onChange={event => { setRemember(event.target.checked); if (!event.target.checked) setRememberToken(false); }} disabled={busy} />Remember address, token ID and public CA</label>
-      {canStoreToken && !usingSavedToken && <label className="check"><input type="checkbox" checked={rememberToken} onChange={event => { setRememberToken(event.target.checked); if (event.target.checked) setRemember(true); }} disabled={busy} />Save this API token securely on this device after connecting</label>}
-      {canStoreToken && hasSavedToken && <details><summary>Saved token controls</summary>
-        <p className="hint">Remove only the saved token for the address, token ID and CA above. This does not revoke the token in Proxmox.</p>
-        <label className="check"><input type="checkbox" checked={forgetConfirmed} onChange={event => setForgetConfirmed(event.target.checked)} disabled={busy} />Remove the saved token for these settings</label>
-        <button type="button" className="danger" disabled={!forgetConfirmed || busy} onClick={() => void forgetToken()}>Forget saved token</button>
+      <label className="check"><input type="checkbox" checked={remember} onChange={event => { setRemember(event.target.checked); if (!event.target.checked) setRememberToken(false); }} disabled={busy} />{t("Remember address, token ID and public CA")}</label>
+      {canStoreToken && !usingSavedToken && <label className="check"><input type="checkbox" checked={rememberToken} onChange={event => { setRememberToken(event.target.checked); if (event.target.checked) setRemember(true); }} disabled={busy} />{t("Save this API token securely on this device after connecting")}</label>}
+      {canStoreToken && hasSavedToken && <details><summary>{t("Saved token controls")}</summary>
+        <p className="hint">{t("Remove only the saved token for the address, token ID and CA above. This does not revoke the token in Proxmox.")}</p>
+        <label className="check"><input type="checkbox" checked={forgetConfirmed} onChange={event => setForgetConfirmed(event.target.checked)} disabled={busy} />{t("Remove the saved token for these settings")}</label>
+        <button type="button" className="danger" disabled={!forgetConfirmed || busy} onClick={() => void forgetToken()}>{t("Forget saved token")}</button>
       </details>}
-      <button type="submit" disabled={!native || busy}>{busy ? "Connecting…" : "Connect to Proxmox"}<Icon name="chevron" /></button>
+      <button type="submit" disabled={!native || busy}>{busy ? "Connecting…" : t("Connect to Proxmox")}<Icon name="chevron" /></button>
       {error && <div role="alert" className="banner connection-error"><p className="error">{error}</p>
-        {error.includes("Cannot securely reach Proxmox") && <><strong>Check these connection details</strong><ul><li>Use the server's HTTPS address, including port 8006.</li><li>Connect to your home network or enable your VPN. With Tailscale, accept the server's subnet routes.</li><li>For a private Proxmox certificate, add its public CA under Private certificate authority above.</li></ul></>}
+        {error.includes("Cannot securely reach Proxmox") && <><strong>{t("Check these connection details")}</strong><ul><li>{t("Use the server's HTTPS address, including port 8006.")}</li><li>{t("Connect to your home network or enable your VPN. With Tailscale, accept the server's subnet routes.")}</li><li>{t("For a private Proxmox certificate, add its public CA under Private certificate authority above.")}</li></ul></>}
       </div>}
-      {!native && <p className="hint">Open the installed app to connect to Proxmox.</p>}
+      {!native && <p className="hint">{t("Open the installed app to connect to Proxmox.")}</p>}
       {saved && <button className="link" type="button" disabled={busy} onClick={() => {
         try { localStorage.removeItem(PROFILE); } catch { /* optional storage */ }
         setSaved(null); setEndpoint("https://"); setTokenId(""); setCaPem(""); setSecret(""); setUseSavedToken(false); setRememberToken(false);
-      }}>Forget saved connection settings</button>}
+      }}>{t("Forget saved connection settings")}</button>}
     </form>
     </main>}
 
@@ -292,7 +292,7 @@ export function DirectWorkspace({ native, view, reselected, onNavigate, onPendin
       <section className="panel" aria-labelledby="server-settings-heading"><div className="panel-header"><h2 id="server-settings-heading">{t("Proxmox server")}</h2></div><div className="panel-body stack">
         {inventory ? <>
           <div className="server-connection"><Icon name="link" /><span>{host}<small>Proxmox {inventory.version} · {tokenId}</small></span></div>
-          <ServerSummary nodes={inventory.nodes} counts={{ machines: inventory.machines.length, running, stopped, templates: templates.length }} />
+          <ServerSummary nodes={inventory.nodes} />
           <button type="button" className="danger" onClick={disconnect}><Icon name="disconnect" />{t("Disconnect")}</button>
         </> : <><p>{t("Not connected.")}</p>{goToMachines}</>}
       </div></section>

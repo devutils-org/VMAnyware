@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { SshAuthentication } from "./SshAuthentication";
 
@@ -91,7 +92,7 @@ export function SshHostTrust({ native, initialHost = "", initialUsername = "" }:
       setNow(received);
       setDeadline(received + Math.max(0, result.expiresInSeconds) * 1000);
     } catch (failure) {
-      if (requestGeneration === generation.current) setError(typeof failure === "string" ? failure : "Cannot inspect this SSH host. Please retry.");
+      if (requestGeneration === generation.current) setError(typeof failure === "string" ? failure : t("Cannot inspect this SSH host. Please retry."));
     } finally {
       if (requestGeneration === generation.current) setBusy(false);
     }
@@ -119,7 +120,7 @@ export function SshHostTrust({ native, initialHost = "", initialUsername = "" }:
       setConfirmation(result);
       setInspection(null);
     } catch (failure) {
-      if (requestGeneration === generation.current) setError(typeof failure === "string" ? failure : "Host trust was not confirmed. Inspect again before retrying.");
+      if (requestGeneration === generation.current) setError(typeof failure === "string" ? failure : t("Host trust was not confirmed. Inspect again before retrying."));
     } finally {
       cancelChallenge(challengeId);
       if (requestGeneration === generation.current) setBusy(false);
@@ -128,48 +129,48 @@ export function SshHostTrust({ native, initialHost = "", initialUsername = "" }:
 
   const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
   return <section aria-labelledby="ssh-trust-heading" aria-busy={busy}>
-    <p className="panel-kicker">04 / Secure shell</p>
-    <h2 id="ssh-trust-heading" tabIndex={-1}>SSH host trust</h2>
-    <p>Inspect and verify a host key before choosing an SSH identity. A separate authentication check is available after host verification.</p>
-    {!native ? <p>Open the native application to inspect SSH hosts.</p> : supported === false ? <p>SSH host inspection is unavailable on this platform.</p> : supported === null && <p>Checking SSH inspection support…</p>}
+    <p className="panel-kicker">{t("04 / Secure shell")}</p>
+    <h2 id="ssh-trust-heading" tabIndex={-1}>{t("SSH host trust")}</h2>
+    <p>{t("Inspect and verify a host key before choosing an SSH identity. A separate authentication check is available after host verification.")}</p>
+    {!native ? <p>{t("Open the native application to inspect SSH hosts.")}</p> : supported === false ? <p>{t("SSH host inspection is unavailable on this platform.")}</p> : supported === null && <p>{t("Checking SSH inspection support…")}</p>}
     <form className="inline-form" onSubmit={inspect}>
-      <div className="field grow"><label htmlFor="ssh-host">Hostname or IP address</label>
+      <div className="field grow"><label htmlFor="ssh-host">{t("Hostname or IP address")}</label>
         <input id="ssh-host" required maxLength={253} autoCapitalize="none" autoCorrect="off" spellCheck={false} value={host} onChange={event => { invalidate(); setHost(event.target.value); }} /></div>
-      <div className="field port"><label htmlFor="ssh-port">Port</label>
+      <div className="field port"><label htmlFor="ssh-port">{t("Port")}</label>
         <input id="ssh-port" type="number" min="1" max="65535" step="1" required value={port} onChange={event => { invalidate(); setPort(event.target.value); }} /></div>
-      <button type="submit" disabled={!native || !supported || busy}>{busy ? "Working…" : "Inspect host key"}</button>
+      <button type="submit" disabled={!native || !supported || busy}>{busy ? "Working…" : t("Inspect host key")}</button>
     </form>
     {error && <p role="alert" className="error">{error}</p>}
     {inspection && <div>
       <dl className="plan-details">
-        <dt>Endpoint</dt><dd>{inspection.host} · port {inspection.port}</dd>
-        <dt>Algorithm</dt><dd>{inspection.algorithm}</dd>
-        <dt>SHA-256 fingerprint</dt><dd className="operation-id">{inspection.fingerprint}</dd>
+        <dt>{t("Endpoint")}</dt><dd>{inspection.host} · port {inspection.port}</dd>
+        <dt>{t("Algorithm")}</dt><dd>{inspection.algorithm}</dd>
+        <dt>{t("SHA-256 fingerprint")}</dt><dd className="operation-id">{inspection.fingerprint}</dd>
       </dl>
       {inspection.status === "changed" && <>
-        <p role="alert" className="error">This host key differs from the trusted key. Connection is refused. A changed key can mean the host was rebuilt, or that someone is intercepting the connection.</p>
+        <p role="alert" className="error">{t("This host key differs from the trusted key. Connection is refused. A changed key can mean the host was rebuilt, or that someone is intercepting the connection.")}</p>
         <dl className="plan-details">
-          <dt>Previously trusted fingerprint</dt><dd className="operation-id">{inspection.previousFingerprint}</dd>
+          <dt>{t("Previously trusted fingerprint")}</dt><dd className="operation-id">{inspection.previousFingerprint}</dd>
         </dl>
-        <p>Replace the trusted key only if you know why it changed, for example after recreating this VM, and you verified the new fingerprint through an independent trusted channel.</p>
-        <p>{seconds > 0 && inspection.challengeId ? `Replacement expires in ${seconds} seconds.` : "This replacement is unavailable or expired. Inspect again to request a new one."}</p>
-        <label><input type="checkbox" checked={verified} disabled={busy || seconds === 0 || !inspection.challengeId} onChange={event => setVerified(event.target.checked)} /> I verified the new fingerprint for this endpoint through an independent trusted channel and want to replace the previously trusted key.</label>
+        <p>{t("Replace the trusted key only if you know why it changed, for example after recreating this VM, and you verified the new fingerprint through an independent trusted channel.")}</p>
+        <p>{seconds > 0 && inspection.challengeId ? `Replacement expires in ${seconds} seconds.` : t("This replacement is unavailable or expired. Inspect again to request a new one.")}</p>
+        <label><input type="checkbox" checked={verified} disabled={busy || seconds === 0 || !inspection.challengeId} onChange={event => setVerified(event.target.checked)} /> {t("I verified the new fingerprint for this endpoint through an independent trusted channel and want to replace the previously trusted key.")}</label>
         <div className="connection-fields">
-          <button type="button" disabled={!verified || busy || seconds === 0 || !inspection.challengeId} onClick={confirm}>Replace trusted host key</button>
-          <button type="button" disabled={busy} onClick={invalidate}>Cancel</button>
+          <button type="button" disabled={!verified || busy || seconds === 0 || !inspection.challengeId} onClick={confirm}>{t("Replace trusted host key")}</button>
+          <button type="button" disabled={busy} onClick={invalidate}>{t("Cancel")}</button>
         </div>
       </>}
       {inspection.status === "trusted" && <>
-        <p role="status">The observed key matches the trusted key for this endpoint. No login or shell was opened.</p>
+        <p role="status">{t("The observed key matches the trusted key for this endpoint. No login or shell was opened.")}</p>
         <SshAuthentication key={`${inspection.host}:${inspection.port}`} host={inspection.host} port={inspection.port} initialUsername={inspection.host === initialHost ? initialUsername : ""} />
       </>}
       {inspection.status === "unknown" && <>
-        <p>This endpoint has no trusted key. Compare this fingerprint with the host administrator or a trusted local console through an independent channel before confirming.</p>
-        <p>{seconds > 0 && inspection.challengeId ? `Confirmation expires in ${seconds} seconds.` : "This confirmation is unavailable or expired. Inspect again to request a new one."}</p>
-        <label><input type="checkbox" checked={verified} disabled={busy || seconds === 0 || !inspection.challengeId} onChange={event => setVerified(event.target.checked)} /> I verified this endpoint and fingerprint through an independent trusted channel.</label>
+        <p>{t("This endpoint has no trusted key. Compare this fingerprint with the host administrator or a trusted local console through an independent channel before confirming.")}</p>
+        <p>{seconds > 0 && inspection.challengeId ? `Confirmation expires in ${seconds} seconds.` : t("This confirmation is unavailable or expired. Inspect again to request a new one.")}</p>
+        <label><input type="checkbox" checked={verified} disabled={busy || seconds === 0 || !inspection.challengeId} onChange={event => setVerified(event.target.checked)} /> {t("I verified this endpoint and fingerprint through an independent trusted channel.")}</label>
         <div className="connection-fields">
-          <button type="button" disabled={!verified || busy || seconds === 0 || !inspection.challengeId} onClick={confirm}>Trust this host key</button>
-          <button type="button" disabled={busy} onClick={invalidate}>Cancel</button>
+          <button type="button" disabled={!verified || busy || seconds === 0 || !inspection.challengeId} onClick={confirm}>{t("Trust this host key")}</button>
+          <button type="button" disabled={busy} onClick={invalidate}>{t("Cancel")}</button>
         </div>
       </>}
     </div>}

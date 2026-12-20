@@ -104,7 +104,7 @@ export function DirectApp({ native }: { native: boolean }) {
     return count ? String(count) : null;
   }
   return <DirectSshContext.Provider value={target => {
-    if (currentView.current !== "machines") return;
+    if (currentView.current !== "machines" && currentView.current !== "library") return;
     setSshDraft(previous => ({ target, revision: (previous?.revision ?? 0) + 1 }));
     setView("terminal");
   }}><div ref={shell} className={`direct-app direct-workspace${fullWindow ? " app focus-mode" : ""}${nativeTabs ? " native-tabs" : ""}`}>

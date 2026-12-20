@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "./icons";
 import { AppIdentity } from "./AppIdentity";
@@ -38,7 +39,7 @@ export function Keychain({ native, panel }: { native: boolean; panel: (title: st
   }
   async function load() {
     try { setHosts(await invoke<TrustedHost[]>("list_ssh_hosts")); setError(""); }
-    catch (failure) { setError(typeof failure === "string" ? failure : "Cannot read trusted host keys."); }
+    catch (failure) { setError(typeof failure === "string" ? failure : t("Cannot read trusted host keys.")); }
   }
   useAutoRun(native, () => void load(), []);
   // Removal is confirmed in a popup naming the exact host and fingerprint.
@@ -46,44 +47,44 @@ export function Keychain({ native, panel }: { native: boolean; panel: (title: st
     if (working) return;
     setWorking(true);
     try { await invoke("forget_ssh_host", { host: host.host, port: host.port, fingerprint: host.fingerprint }); setForgetting(null); await load(); }
-    catch (failure) { setError(typeof failure === "string" ? failure : "Cannot forget this host key."); }
+    catch (failure) { setError(typeof failure === "string" ? failure : t("Cannot forget this host key.")); }
     finally { setWorking(false); }
   }
   return <div className="keychain-layout">
     {panel("Application SSH identity", <>
-      <p className="muted">Your identity for signing in to servers. Authorize its public key on a server or add it to an environment definition.</p>
+      <p className="muted">{t("Your identity for signing in to servers. Authorize its public key on a server or add it to an environment definition.")}</p>
       <AppIdentity open disabled={!native} onVault={action => setSystemRemembered(action !== "forget")} />
     </>)}
     {panel("Trusted host keys", <>
       {error && <p role="alert" className="error">{error}</p>}
-      {hosts === null ? <p className="muted">Loading…</p> : hosts.length === 0 ? <p className="muted">No host keys trusted yet. They appear here after your first verified connection.</p> :
+      {hosts === null ? <p className="muted">{t("Loading…")}</p> : hosts.length === 0 ? <p className="muted">{t("No host keys trusted yet. They appear here after your first verified connection.")}</p> :
         <div className="trusted-hosts">{hosts.map(host => { const label = names[hostId(host)] || DEFAULT_NAME; return <article className="trusted-host" key={hostId(host)}>
           <div className="trusted-host-heading"><div><strong className={names[hostId(host)] ? undefined : "muted"}>{label}</strong><p className="mono">{host.host}:{host.port}</p></div><div className="identity-actions">
-            <button type="button" className="icon ghost" aria-haspopup="dialog" aria-label={`Rename ${names[hostId(host)] || host.host}`} title="Name this server" onClick={() => { setEditing(host); setName(names[hostId(host)] || ""); setNameError(""); }}><Icon name="edit" /></button>
-            <button type="button" className="icon ghost" aria-haspopup="dialog" aria-label={`Forget ${names[hostId(host)] || host.host}`} title="Forget trusted host key" onClick={() => { setForgetting(host); setError(""); }}><Icon name="trash" /><span className="sr-only">Forget</span></button>
+            <button type="button" className="icon ghost" aria-haspopup="dialog" aria-label={`Rename ${names[hostId(host)] || host.host}`} title={t("Name this server")} onClick={() => { setEditing(host); setName(names[hostId(host)] || ""); setNameError(""); }}><Icon name="edit" /></button>
+            <button type="button" className="icon ghost" aria-haspopup="dialog" aria-label={`Forget ${names[hostId(host)] || host.host}`} title={t("Forget trusted host key")} onClick={() => { setForgetting(host); setError(""); }}><Icon name="trash" /><span className="sr-only">{t("Forget")}</span></button>
           </div></div>
           <p className="host-fingerprint"><span>{host.algorithm}</span><code>{host.fingerprint}</code></p>
         </article>; })}</div>}
       {editing && <Modal labelledBy="host-name-title" onClose={() => setEditing(null)}>
-        <h2 id="host-name-title">Name this server</h2>
+        <h2 id="host-name-title">{t("Name this server")}</h2>
         <p className="mono">{editing.host}:{editing.port}</p>
         <form className="host-name-form" onSubmit={event => { event.preventDefault(); saveName(editing); }}>
           <label htmlFor="trusted-host-name">Server name for {editing.host}:{editing.port}</label>
           <input id="trusted-host-name" value={name} onChange={event => { setName(event.target.value); setNameError(""); }} maxLength={80} placeholder="e.g. Proxmox home" autoFocus autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           <p className="hint">A name for this device only. Address and SSH fingerprint stay unchanged. Leave empty to show {DEFAULT_NAME}.</p>
           {nameError && <p role="alert" className="error">{nameError}</p>}
-          <div className="direct-confirm-buttons"><button type="button" onClick={() => setEditing(null)}>Cancel</button><button type="submit"><Icon name="check" />Save name</button></div>
+          <div className="direct-confirm-buttons"><button type="button" onClick={() => setEditing(null)}>{t("Cancel")}</button><button type="submit"><Icon name="check" />{t("Save name")}</button></div>
         </form>
       </Modal>}
       {forgetting && <Modal labelledBy="host-forget-title" onClose={() => { if (!working) setForgetting(null); }}>
         <h2 id="host-forget-title">Forget {names[hostId(forgetting)] || `${forgetting.host}:${forgetting.port}`}?</h2>
         <p className="mono">{forgetting.host}:{forgetting.port}</p>
         <p className="host-fingerprint"><span>{forgetting.algorithm}</span><code>{forgetting.fingerprint}</code></p>
-        <p>The next connection will ask you to verify this server's key again.</p>
+        <p>{t("The next connection will ask you to verify this server's key again.")}</p>
         {error && <p role="alert" className="error">{error}</p>}
-        <div className="direct-confirm-buttons"><button type="button" autoFocus disabled={working} onClick={() => setForgetting(null)}>Cancel</button><button type="button" className="danger" disabled={working} onClick={() => void forget(forgetting)}><Icon name="trash" />{working ? "Forgetting…" : "Forget host key"}</button></div>
+        <div className="direct-confirm-buttons"><button type="button" autoFocus disabled={working} onClick={() => setForgetting(null)}>{t("Cancel")}</button><button type="button" className="danger" disabled={working} onClick={() => void forget(forgetting)}><Icon name="trash" />{working ? "Forgetting…" : t("Forget host key")}</button></div>
       </Modal>}
-      <p className="hint">Forgetting a key makes the next connection ask you to verify the host again.</p>
-    </>, <button type="button" className="icon ghost" aria-label="Refresh trusted hosts" title="Refresh trusted hosts" disabled={!native} onClick={() => void load()}><Icon name="refresh" /><span className="sr-only">Refresh</span></button>)}
+      <p className="hint">{t("Forgetting a key makes the next connection ask you to verify the host again.")}</p>
+    </>, <button type="button" className="icon ghost" aria-label={t("Refresh trusted hosts")} title={t("Refresh trusted hosts")} disabled={!native} onClick={() => void load()}><Icon name="refresh" /><span className="sr-only">{t("Refresh")}</span></button>)}
   </div>;
 }

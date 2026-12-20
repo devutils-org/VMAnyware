@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { setSystemRemembered, systemRemembered } from "./keychainPreference";
 import { useAutoRun } from "./actionFlow";
@@ -118,53 +119,53 @@ export function Console({ native, target, onSession, onOpenKeychain, idPrefix = 
   const busy = step === "inspecting" || step === "connecting";
   return <div className="console">
     <form className="inline-form" onSubmit={inspect}>
-      <div className="field grow"><label htmlFor={`${idPrefix}-host`}>Address</label><input id={`${idPrefix}-host`} required value={host} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => { reset(); setHost(event.target.value.trim()); }} placeholder="10.10.10.205" /></div>
-      <div className="field port"><label htmlFor={`${idPrefix}-port`}>Port</label><input id={`${idPrefix}-port`} type="number" min={1} max={65535} value={port} onChange={event => { reset(); setPort(event.target.value); }} /></div>
-      <div className="field user"><label htmlFor={`${idPrefix}-user`}>User</label><input id={`${idPrefix}-user`} required pattern="[a-zA-Z0-9_.\-]+" value={username} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => { reset(); setUsername(event.target.value.trim()); }} /></div>
-      <button type="submit" disabled={!native || busy || !host}>{step === "address" ? "Connect" : "Check again"}</button>
+      <div className="field grow"><label htmlFor={`${idPrefix}-host`}>{t("Address")}</label><input id={`${idPrefix}-host`} required value={host} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => { reset(); setHost(event.target.value.trim()); }} placeholder="10.10.10.205" /></div>
+      <div className="field port"><label htmlFor={`${idPrefix}-port`}>{t("Port")}</label><input id={`${idPrefix}-port`} type="number" min={1} max={65535} value={port} onChange={event => { reset(); setPort(event.target.value); }} /></div>
+      <div className="field user"><label htmlFor={`${idPrefix}-user`}>{t("User")}</label><input id={`${idPrefix}-user`} required pattern="[a-zA-Z0-9_.\-]+" value={username} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => { reset(); setUsername(event.target.value.trim()); }} /></div>
+      <button type="submit" disabled={!native || busy || !host}>{step === "address" ? "Connect" : t("Check again")}</button>
     </form>
-    {!native && <p className="hint">Open the native application to connect.</p>}
-    {target && !target.host && <p className="hint">No address was recorded for this machine yet. Enter the guest address.</p>}
+    {!native && <p className="hint">{t("Open the native application to connect.")}</p>}
+    {target && !target.host && <p className="hint">{t("No address was recorded for this machine yet. Enter the guest address.")}</p>}
 
-    <ol className="console-steps" aria-label="Connection steps">
+    <ol className="console-steps" aria-label={t("Connection steps")}>
       <li className={stepClass(step, ["inspecting", "trust"], inspection?.status === "trusted")}>Host key {inspection?.status === "trusted" ? "verified" : inspection ? "needs your review" : ""}</li>
-      <li className={stepClass(step, ["identity", "connecting"], false)}>Identity and session</li>
+      <li className={stepClass(step, ["identity", "connecting"], false)}>{t("Identity and session")}</li>
     </ol>
 
-    {step === "inspecting" && <p role="status">Checking the host key…</p>}
+    {step === "inspecting" && <p role="status">{t("Checking the host key…")}</p>}
 
     {step === "trust" && inspection && <div className="trust-card">
       {inspection.status === "changed"
-        ? <p role="alert" className="error">This host presents a different key than the one you trusted. This happens after recreating a VM, or if someone is intercepting the connection.</p>
+        ? <p role="alert" className="error">{t("This host presents a different key than the one you trusted. This happens after recreating a VM, or if someone is intercepting the connection.")}</p>
         : <p>First connection to {inspection.host}. Compare this fingerprint through an independent trusted connection to this server before trusting it.</p>}
       <dl className="facts">
-        {inspection.previousFingerprint && <div><dt>Previous</dt><dd className="mono">{inspection.previousFingerprint}</dd></div>}
+        {inspection.previousFingerprint && <div><dt>{t("Previous")}</dt><dd className="mono">{inspection.previousFingerprint}</dd></div>}
         <div><dt>{inspection.algorithm}</dt><dd className="mono">{inspection.fingerprint}</dd></div>
       </dl>
-      <label className="consent"><input type="checkbox" checked={verified} onChange={event => setVerified(event.target.checked)} /> I verified this fingerprint through an independent trusted channel.</label>
-      <div className="actions-row"><button type="button" className="primary" disabled={!verified} onClick={() => void trust()}>{inspection.status === "changed" ? "Replace trusted key" : "Trust this key"}</button><button type="button" onClick={reset}>Cancel</button></div>
+      <label className="consent"><input type="checkbox" checked={verified} onChange={event => setVerified(event.target.checked)} /> {t("I verified this fingerprint through an independent trusted channel.")}</label>
+      <div className="actions-row"><button type="button" className="primary" disabled={!verified} onClick={() => void trust()}>{inspection.status === "changed" ? t("Replace trusted key") : t("Trust this key")}</button><button type="button" onClick={reset}>{t("Cancel")}</button></div>
     </div>}
 
     {(step === "identity" || step === "connecting") && !selection && <form className="identity-card" onSubmit={connect}>
-      {!capabilities ? <p role="status">Checking available authentication methods…</p> : !sources.length ? <p className="hint">{capabilities.exists === false && capabilities.application ? "Create this device's application key in SSH keys before connecting." : capabilities.exists === null ? "The application key could not be checked. Open SSH keys and retry its status." : "No supported SSH authentication method is available on this device."}</p> : <>
-      {source === "application" && <div className="field"><label htmlFor={`${idPrefix}-passphrase`}>Application key passphrase</label>
+      {!capabilities ? <p role="status">{t("Checking available authentication methods…")}</p> : !sources.length ? <p className="hint">{capabilities.exists === false && capabilities.application ? t("Create this device's application key in Settings before connecting.") : capabilities.exists === null ? t("The application key could not be checked. Open Settings and retry its status.") : t("No supported SSH authentication method is available on this device.")}</p> : <>
+      {source === "application" && <div className="field"><label htmlFor={`${idPrefix}-passphrase`}>{t("Application key passphrase")}</label>
         <input id={`${idPrefix}-passphrase`} type="password" minLength={16} required autoComplete="off" value={passphrase} onChange={event => setPassphrase(event.target.value)} /></div>}
-      {source === "system" && <p className="hint">Using the application key unlocked by your system key store.</p>}
-      {source === "agent" && <p className="hint">Using an identity from your configured SSH agent.</p>}
+      {source === "system" && <p className="hint">{t("Using the application key unlocked by your system key store.")}</p>}
+      {source === "agent" && <p className="hint">{t("Using an identity from your configured SSH agent.")}</p>}
       <div className="actions-row">
-        <button type="submit" className="primary" disabled={busy}>{step === "connecting" ? "Opening session…" : `Open terminal as ${username}`}</button>
-        <select aria-label="Identity source" value={source} onChange={event => setSource(event.target.value as typeof source)}>
+        <button type="submit" className="primary" disabled={busy}>{step === "connecting" ? t("Opening session…") : `Open terminal as ${username}`}</button>
+        <select aria-label={t("Identity source")} value={source} onChange={event => setSource(event.target.value as typeof source)}>
           {sources.includes("application") && <option value="application">Application key (passphrase)</option>}
           {sources.includes("system") && <option value="system">Application key (system key store)</option>}
-          {sources.includes("agent") && <option value="agent">SSH agent</option>}
+          {sources.includes("agent") && <option value="agent">{t("SSH agent")}</option>}
         </select>
       </div>
       </>}
-      {onOpenKeychain && <p className="hint">{capabilities?.exists === false ? "Set up your identity in " : "Manage your application key in "}<button type="button" className="link" onClick={onOpenKeychain}>SSH keys</button>.</p>}
+      {onOpenKeychain && <p className="hint">{capabilities?.exists === false ? t("Set up your identity in ") : t("Manage your application key in ")}<button type="button" className="link" onClick={onOpenKeychain}>{t("Settings")}</button>.</p>}
     </form>}
 
     {selection && <div className="identity-card">
-      <p>Choose the identity to authenticate with:</p>
+      <p>{t("Choose the identity to authenticate with:")}</p>
       <div className="actions-row">{selection.identities.map(identity => <button key={identity.fingerprint} type="button" onClick={() => void start(selection, identity.fingerprint)}>{identity.algorithm} <span className="mono">{identity.fingerprint.slice(0, 20)}…</span></button>)}</div>
     </div>}
     {error && <p role="alert" className="error">{error}</p>}

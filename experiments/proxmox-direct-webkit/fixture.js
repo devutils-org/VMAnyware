@@ -633,28 +633,28 @@
       layout(); button("Machines");
       await wait(() => document.getElementById("pve-url"), "return to connection");
       if (definitionsScenario) {
-        button("Library"); await wait(() => document.getElementById("local-definition-yaml"), "local YAML editor");
+        button("Library"); await wait(() => [...document.querySelectorAll("button")].some(element => element.textContent === "New definition"), "Library definitions"); button("New definition"); await wait(() => document.getElementById("local-definition-yaml"), "local YAML editor");
         await capture("definitions");
         layout(); const yaml = document.getElementById("local-definition-yaml").value;
         button("Validate YAML"); await wait(() => document.querySelector(".local-definitions").textContent.includes("Valid definition"), "offline validation");
         assert(localRecords.length === 0, "Validation saved a definition");
-        button("Save definition"); await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "local save");
+        button("Save definition"); await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Edit kernel-lab"), "local save");
         button("Save definition"); await wait(() => document.querySelector(".local-definitions [role=alert]"), "duplicate refusal");
         assert(localRecords.length === 1 && document.getElementById("local-definition-yaml").value === yaml, "Duplicate changed local data/editor");
         const editor = document.getElementById("local-definition-yaml"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(editor, "invalid: fixture-secret"); editor.dispatchEvent(new Event("input", { bubbles: true })); await pause();
         button("Validate YAML"); await wait(() => document.querySelector(".local-definitions [role=alert]"), "invalid YAML error");
         assert(!document.querySelector(".local-definitions [role=alert]").textContent.includes("fixture-secret"), "Validation error echoed submitted data");
-        button("Load kernel-lab"); await pause(); assert(editor.value === localRecords[0].yaml, "Saved canonical YAML was not loaded");
-        button("Machines"); button("Library"); await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "catalog reopened");
+        button("Edit kernel-lab"); await pause(); assert(editor.value === localRecords[0].yaml, "Saved canonical YAML was not loaded");
+        document.querySelector(".definition-editor .modal-header button").click(); await pause(); button("Machines"); button("Library"); await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "Edit kernel-lab"), "catalog reopened");
         button("Remove kernel-lab"); await pause();
         assert(localRecords.length === 1 && document.querySelector("dialog.definition-removal[open]"), "Removal skipped confirmation popup"); await capture("definition-removal");
         layout();button("Cancel removal");await pause();
         assert(localRecords.length === 1 && !document.querySelector(".definition-removal"), "Cancellation changed catalog");
         button("Remove kernel-lab");await pause();button("Remove definition kernel-lab");
         await wait(() => document.querySelector(".local-definitions").textContent.includes("Removed saved definition"), "confirmed local removal");
-        assert(localRecords.length === 0 && ![...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "Removed definition remained listed");
-        button("Machines");button("Library");await wait(() => document.getElementById("local-definition-yaml"), "catalog reopened after removal");
-        assert(![...document.querySelectorAll("button")].some(button => button.textContent === "Load kernel-lab"), "Removal did not survive navigation");
+        assert(localRecords.length === 0 && ![...document.querySelectorAll("button")].some(button => button.textContent === "Edit kernel-lab"), "Removed definition remained listed");
+        button("Machines");button("Library");await wait(() => [...document.querySelectorAll("button")].some(button => button.textContent === "New definition"), "catalog reopened after removal");
+        assert(![...document.querySelectorAll("button")].some(button => button.textContent === "Edit kernel-lab"), "Removal did not survive navigation");
         assert(connections === 0, "Local definitions contacted Proxmox"); layout();
         window.webkit.messageHandlers.result.postMessage({ ok: true, message: `Local definitions React/WebKit ${innerWidth}px: native validation/save, duplicate/error isolation, canonical load, navigation persistence and layout pass.` }); return;
       }
@@ -696,7 +696,7 @@
       }
       if (new URLSearchParams(location.search).get("scenario") === "inventory") {
         await capture("inventory");
-        assert(document.querySelector(".server-summary").textContent.includes("1 running"), "Inventory summary missing readable status labels");
+        assert(document.querySelector(".inventory-status").textContent.includes("1 running") && document.querySelector(".server-summary").textContent.includes("pve"), "Inventory summary missing readable status labels");
         const search = document.getElementById("machine-search"); search.focus({ preventScroll: true });
         assert(document.activeElement === search, "Machine search cannot receive keyboard focus");
         const machinesRegion = document.querySelector('.direct-machines[aria-label="Machines"]');

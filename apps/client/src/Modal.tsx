@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { t } from "./i18n";
 import { Icon } from "./icons";
 
 /**
@@ -25,7 +26,7 @@ export function Modal({ labelledBy, onClose, className = "", children }: { label
 export function ModalHeader({ id, title, detail, onClose, closeDisabled = false }: { id: string; title: ReactNode; detail?: ReactNode; onClose: () => void; closeDisabled?: boolean }) {
   return <header className="modal-header">
     <div><h2 id={id}>{title}</h2>{detail && <p>{detail}</p>}</div>
-    <button type="button" className="icon" aria-label="Close" title="Close" disabled={closeDisabled} onClick={onClose}><Icon name="close" /></button>
+    <button type="button" className="icon" aria-label={t("Close")} title={t("Close")} disabled={closeDisabled} onClick={onClose}><Icon name="close" /></button>
   </header>;
 }
 

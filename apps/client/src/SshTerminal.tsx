@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -124,19 +125,19 @@ export function SshTerminal({ id, account }: { id: string; account: string }) {
       <div ref={container} className="ssh-terminal-viewport" />
     </div>
     <div className="terminal-clipboard">
-      <button type="button" onClick={() => void copy()} aria-live="polite"><Icon name={copied ? "check" : "copy"} />{copied === "selection" ? "Copied selection" : copied === "screen" ? "Copied screen" : "Copy"}</button>
-      <button type="button" disabled={closed} onClick={() => void paste()}><Icon name="paste" />Paste</button>
+      <button type="button" onClick={() => void copy()} aria-live="polite"><Icon name={copied ? "check" : "copy"} />{copied === "selection" ? t("Copied selection") : copied === "screen" ? t("Copied screen") : "Copy"}</button>
+      <button type="button" disabled={closed} onClick={() => void paste()}><Icon name="paste" />{t("Paste")}</button>
     </div>
     {pasteOpen && <form className="terminal-paste" onSubmit={event => { event.preventDefault(); sendPaste(pasteText); setPasteText(""); setPasteOpen(false); }}>
-      <label htmlFor={`paste-${id}`}>Paste text here, then send it to the terminal</label>
+      <label htmlFor={`paste-${id}`}>{t("Paste text here, then send it to the terminal")}</label>
       <textarea id={`paste-${id}`} value={pasteText} onChange={event => setPasteText(event.target.value)} rows={3} autoFocus autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-      <div className="connection-fields"><button type="submit" className="primary" disabled={!pasteText || closed}>Send to terminal</button><button type="button" onClick={() => { setPasteText(""); setPasteOpen(false); }}>Cancel</button></div>
+      <div className="connection-fields"><button type="submit" className="primary" disabled={!pasteText || closed}>{t("Send to terminal")}</button><button type="button" onClick={() => { setPasteText(""); setPasteOpen(false); }}>{t("Cancel")}</button></div>
     </form>}
     {clipboardError && <p role="alert" className="error">{clipboardError}</p>}
     {androidInput ? <MobileTerminalInput disabled={closed} send={bytes => transport.current?.write(bytes)} disconnect={disconnect} /> : <div className="connection-fields">
-      <button type="button" disabled={closed} onClick={() => transport.current?.write(new Uint8Array([3]))}>Send Ctrl-C</button>
-      <button type="button" disabled={closed} onClick={disconnect}>Disconnect</button>
+      <button type="button" disabled={closed} onClick={() => transport.current?.write(new Uint8Array([3]))}>{t("Send Ctrl-C")}</button>
+      <button type="button" disabled={closed} onClick={disconnect}>{t("Disconnect")}</button>
     </div>}
-    {closed && <p className="hint">Session ended. Open a new one from the machine's Console.</p>}
+    {closed && <p className="hint">{t("Session ended. Open a new one from the machine's Console.")}</p>}
   </div>;
 }

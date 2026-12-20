@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 const loadTerminal = () => import("./SshTerminal");
 const SshTerminal = lazy(async () => ({ default: (await loadTerminal()).SshTerminal }));
@@ -94,7 +95,7 @@ export function SshAuthentication({ host, port, initialUsername = "" }: { host: 
       setNow(received);
       setDeadline(received + found.expiresInSeconds * 1000);
     } catch (failure) {
-      if (request === generation.current) setError(typeof failure === "string" ? failure : "Cannot prepare the selected SSH identity.");
+      if (request === generation.current) setError(typeof failure === "string" ? failure : t("Cannot prepare the selected SSH identity."));
     } finally {
       if (request === generation.current) setBusy(false);
     }
@@ -128,7 +129,7 @@ export function SshAuthentication({ host, port, initialUsername = "" }: { host: 
       }
       setResult(authenticated);
     } catch (failure) {
-      if (request === generation.current) setError(typeof failure === "string" ? failure : openTerminal ? "Cannot prepare or open the SSH terminal. List identities to retry." : "SSH authentication failed. List identities to retry.");
+      if (request === generation.current) setError(typeof failure === "string" ? failure : openTerminal ? t("Cannot prepare or open the SSH terminal. List identities to retry.") : t("SSH authentication failed. List identities to retry."));
     } finally {
       cancel(current.id);
       if (request === generation.current) { selectionId.current = null; setBusy(false); }
@@ -136,44 +137,44 @@ export function SshAuthentication({ host, port, initialUsername = "" }: { host: 
   }
   const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
   return <div aria-busy={busy}>
-    <h3>Connect with an SSH identity</h3>
+    <h3>{t("Connect with an SSH identity")}</h3>
     <p>Choose an identity for {host} · port {port}, then test authentication or open a terminal. The application key must already be authorized in the guest.</p>
     <form onSubmit={list}>
-      <label htmlFor="ssh-source">Identity source</label>
+      <label htmlFor="ssh-source">{t("Identity source")}</label>
       <select id="ssh-source" value={source} onChange={event => { invalidate(); setConsent(false); setSource(event.target.value); }}>
-        <option value="application">Encrypted application key</option>
-        {systemSupported && <option value="system">Application key via system key store</option>}
-        {agentSupported && <option value="agent">Configured SSH agent</option>}
+        <option value="application">{t("Encrypted application key")}</option>
+        {systemSupported && <option value="system">{t("Application key via system key store")}</option>}
+        {agentSupported && <option value="agent">{t("Configured SSH agent")}</option>}
       </select>
-      <label htmlFor="ssh-username">SSH username</label>
+      <label htmlFor="ssh-username">{t("SSH username")}</label>
       <div className="connection-fields">
         <input id="ssh-username" required maxLength={64} pattern="[a-zA-Z0-9_.\-]+" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={username} onChange={event => { invalidate(); setUsername(event.target.value); }} />
       </div>
       {source === "application" && <>
-        <label htmlFor="ssh-key-passphrase">Application key passphrase</label>
+        <label htmlFor="ssh-key-passphrase">{t("Application key passphrase")}</label>
         <input id="ssh-key-passphrase" type="password" minLength={16} maxLength={1024} required autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={passphrase} onChange={event => setPassphrase(event.target.value)} />
       </>}
-      <p><label><input type="checkbox" checked={consent} onChange={event => { invalidate(!event.target.checked); setConsent(event.target.checked); }} /> {source === "agent" ? "Allow access to my configured SSH agent for this connection." : "Allow use of my encrypted application SSH identity for this connection."}</label></p>
-      <button type="submit" disabled={!consent || busy}>{source === "agent" ? "List agent identities" : "Unlock connection identity"}</button>
+      <p><label><input type="checkbox" checked={consent} onChange={event => { invalidate(!event.target.checked); setConsent(event.target.checked); }} /> {source === "agent" ? t("Allow access to my configured SSH agent for this connection.") : t("Allow use of my encrypted application SSH identity for this connection.")}</label></p>
+      <button type="submit" disabled={!consent || busy}>{source === "agent" ? t("List agent identities") : t("Unlock connection identity")}</button>
     </form>
-    {busy && <p role="status">Verifying the host and preparing the selected SSH identity…</p>}
+    {busy && <p role="status">{t("Verifying the host and preparing the selected SSH identity…")}</p>}
     {error && <p role="alert" className="error">{error}</p>}
     {selection && <>
-      {selection.identities.length === 0 ? <p>The agent has no supported public identities. Load an identity in your agent, then list again.</p> : <fieldset>
-        <legend>Choose the identity to authenticate with</legend>
+      {selection.identities.length === 0 ? <p>{t("The agent has no supported public identities. Load an identity in your agent, then list again.")}</p> : <fieldset>
+        <legend>{t("Choose the identity to authenticate with")}</legend>
         {selection.identities.map(identity => <p key={identity.fingerprint}><label>
           <input type="radio" name="ssh-identity" value={identity.fingerprint} checked={fingerprint === identity.fingerprint} disabled={busy || seconds === 0} onChange={() => setFingerprint(identity.fingerprint)} />
           {identity.algorithm} <span className="operation-id">{identity.fingerprint}</span>
         </label></p>)}
       </fieldset>}
-      <p>{seconds > 0 ? `Selection expires in ${seconds} seconds.` : "Selection expired. List identities again."}</p>
+      <p>{seconds > 0 ? `Selection expires in ${seconds} seconds.` : t("Selection expired. List identities again.")}</p>
       <div className="connection-fields">
-        <button type="button" disabled={!fingerprint || busy || seconds === 0} onClick={() => authenticate()}>Check selected identity</button>
-        <button type="button" disabled={!fingerprint || busy || seconds === 0} onClick={() => authenticate(true)}>Open terminal</button>
-        <button type="button" onClick={() => invalidate()}>Cancel</button>
+        <button type="button" disabled={!fingerprint || busy || seconds === 0} onClick={() => authenticate()}>{t("Check selected identity")}</button>
+        <button type="button" disabled={!fingerprint || busy || seconds === 0} onClick={() => authenticate(true)}>{t("Open terminal")}</button>
+        <button type="button" onClick={() => invalidate()}>{t("Cancel")}</button>
       </div>
     </>}
     {result && <p role="status">Authenticated as {result.username} on {result.host} · port {result.port} with <span className="operation-id">{result.fingerprint}</span>. Connection closed. No terminal was opened.</p>}
-    {terminal && <Suspense fallback={<p role="status">Preparing terminal…</p>}><SshTerminal key={terminal.id} id={terminal.id} account={terminal.account} /></Suspense>}
+    {terminal && <Suspense fallback={<p role="status">{t("Preparing terminal…")}</p>}><SshTerminal key={terminal.id} id={terminal.id} account={terminal.account} /></Suspense>}
   </div>;
 }

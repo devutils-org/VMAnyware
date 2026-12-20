@@ -249,9 +249,25 @@ Slice 1 (ADR 0147):
 - `i18n.ts` + `i18n.fr.ts`; `Info.ios.plist` declares en and fr localizations.
   Only the strings of redesigned screens use `t()` so far.
 
-Remaining audit findings for the next slices: the machine screen (tap a machine →
-state, Open terminal, power, snapshots, deletion), then Library, Activity, Settings,
-Connect and Terminal copy, each with its French strings.
+Following slices, same day (owner: "enchaîne tous le reste"):
+- Machine screen: rows open it; it holds Start or Shut down, Snapshots, the managed
+  environment (Open terminal, Check status, Delete, Continue deletion, Recreate)
+  and the machine facts. Selecting the current tab again returns to the list.
+- Library: definitions as a list (Edit, Remove) with the YAML editor in a sheet
+  (New definition); templates; environments as cards. Activity: no panel chrome,
+  short copy, translated review dialog. Settings: server capacity always shown.
+- French: every daily screen (connection, machines, machine screen, snapshots,
+  library, activity, settings, SSH keys, terminal) goes through `t()`. The deep
+  creation, provisioning and deletion flows (CreationPlan and its steps,
+  DeletionExecution, DeletionReview, CreationRecovery) are still English only.
+
+Verification: 47/47 WebKit scenarios at 390 px; inventory, groups, definitions,
+keys, actions, environments and restore at 1440 px; `tsc --noEmit`. French strings
+were not rendered by the harness (its assertions read English); the owner's
+iPhone is in English.
+
+Next task: translate the creation, provisioning and deletion flows and shorten
+their copy, then a French device check.
 
 ## 2026-12-20 — First full end-to-end run on the iPhone: passed
 
