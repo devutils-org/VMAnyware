@@ -186,10 +186,24 @@ fn bounded_bytes(value: &impl Serialize) -> Result<usize, String> {
     }
     Ok(bytes.len())
 }
-fn identity(value: &Value, source: &Operation, live: bool) -> Result<(), String> {
+/// Checks that a configuration belongs to the retained instance. A snapshot's
+/// configuration carries the snapshot's own description in place of the VM's
+/// when one was given at creation, so `snapshot_description` is accepted there
+/// as well; the live configuration must always carry the instance marker.
+fn identity(
+    value: &Value,
+    source: &Operation,
+    live: bool,
+    snapshot_description: Option<&str>,
+) -> Result<(), String> {
     let object = value.as_object().ok_or(INVALID)?;
     let creation = source.creation.as_ref().ok_or(INVALID)?;
-    if object.get("description").and_then(Value::as_str) != Some(creation.marker().as_str())
+    let description = object.get("description").and_then(Value::as_str);
+    let owned = description == Some(creation.marker().as_str())
+        || (!live
+            && snapshot_description.is_some_and(|text| !text.is_empty())
+            && description == snapshot_description);
+    if !owned
         || object
             .get("template")
             .is_some_and(|v| v.as_bool() != Some(false) && v.as_u64() != Some(0))
@@ -233,7 +247,7 @@ impl Provider {
             )
             .await?;
         let mut scope_bytes = bounded_bytes(&live)?;
-        identity(&live, source, true)?;
+        identity(&live, source, true, None)?;
         let digest = live
             .get("digest")
             .and_then(Value::as_str)
@@ -283,7 +297,7 @@ impl Provider {
                 .checked_add(bounded_bytes(&config)?)
                 .filter(|n| *n <= MAX_SCOPE_BYTES)
                 .ok_or("Deletion configuration scope exceeds the 512 KiB mobile review limit.")?;
-            identity(&config, source, false)?;
+            identity(&config, source, false, Some(snapshot.description.as_str()))?;
             if !references(
                 &config,
                 &format!("snapshot/{}", snapshot.name),
@@ -389,7 +403,7 @@ impl Provider {
             let path=["nodes",&source.target.node,"qemu",&vmid,"config"];
             let initial:Value=self.get(&path,&[("current","1")]).await?;
             bounded_bytes(&initial)?;
-            identity(&initial,source,true)?;
+            identity(&initial,source,true,None)?;
             if self.power(&source.target).await?!="stopped" {return Err("Stop the retained instance before reviewing deletion. No power action was sent.".into());}
             let first_management=self.deletion_management(&source.target).await?;
             if first_management.ha_managed || !first_management.replication_jobs.is_empty() {return Err("Configured HA or replication blocks this fixed deletion scope, including disabled/removal-pending entries.".into());}
@@ -398,7 +412,7 @@ impl Provider {
             let second_management=self.deletion_management(&source.target).await?;
             if first!=second || first_management!=second_management {return Err("Deletion target, storage or management scope changed during review.".into());}
             let final_config:Value=self.get(&path,&[("current","1")]).await?;
-            identity(&final_config,source,true)?;
+            identity(&final_config,source,true,None)?;
             if final_config.get("digest").and_then(Value::as_str)!=Some(second.config_digest.as_str()) {return Err("Configuration changed before deletion review finished.".into());}
             if self.power(&source.target).await?!="stopped" {return Err("The retained instance no longer reports stopped power.".into());}
             self.require_no_pending(source).await?;

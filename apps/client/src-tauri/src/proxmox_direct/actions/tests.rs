@@ -803,7 +803,9 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                     && path == "/api2/json/nodes/pve/qemu/401/snapshot/before-work/config"
                 {
                     let state = deletion_state.lock().unwrap();
-                    let mut config = serde_json::json!({"template":0,"description":clone_marker.lock().unwrap().clone(),"scsi0":"local-lvm:vm-401-disk-0,size=40G","ide2":"local-lvm:vm-401-cloudinit,media=cdrom","vmstate":"local-lvm:vm-401-state-before-work","private":"fixture-secret"});
+                    // Like Proxmox, a snapshot made with a description stores it in place of
+                    // the VM's own description (and so of the instance marker).
+                    let mut config = serde_json::json!({"template":0,"description":"Before work","scsi0":"local-lvm:vm-401-disk-0,size=40G","ide2":"local-lvm:vm-401-cloudinit,media=cdrom","vmstate":"local-lvm:vm-401-state-before-work","private":"fixture-secret"});
                     if matches!(reply, Reply::VirtualSerialSocket) {
                         config["serial0"] = serde_json::json!("socket");
                         config["vga"] = serde_json::json!("serial0");
