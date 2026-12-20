@@ -228,9 +228,52 @@ User-reported gaps fixed on 2026-12-14:
 - All 47 WebKit scenarios pass at 390px on the first try; `npm test`, including
   `time.test.mjs`, passes.
 
-Next task: when the Proxmox server is back on, the user runs the manual lifecycle,
-snapshot (grant VM.Snapshot first, with approval), deletion and recreation checks
-from the iPhone; then a TestFlight build 3.
+Superseded on 2026-12-20 by the end-to-end run below.
+
+## 2026-12-20 — First full end-to-end run on the iPhone: passed
+
+The user followed `docs/end-to-end-test.md` on the iPhone 15 (cable-installed debug
+builds) against the home Proxmox `debian-btw`; every box is ticked.
+
+- Grants added by the user (user and token, nonpropagating): VMAnywareSnapshot
+  (VM.Snapshot, VM.Snapshot.Rollback) on /vms/9001; VMAnywareClusterAudit (Sys.Audit)
+  on /, which the token already had through PVEAuditor; VMAnywareStorageDelete
+  (Datastore.Allocate) on /storage/local-lvm; VMAnywareCreate + VMAnywareSnapshot
+  on /vms/9002. Step 10 of the guide lists how to remove the temporary ones.
+- Connect, inventory, shut down/start of 9001, SSH with a marker file: passed.
+- Snapshot `e2e-base` created; after a restore the marker read `before` again
+  with an unchanged host key.
+- VM 9001 deleted through the app and independently verified absent; recreated from
+  the retained definition as VM 9002 (running, `debian`, cloud-init `done`, git
+  2.47.3). Its SSH host key matched the fingerprint read through
+  `qm guest exec` on the node.
+
+Defects found during the run and fixed (each with a WebKit or Rust regression check
+that fails on the old code):
+- Machine cards kept the old power state: an action that ended outside polling never
+  refreshed the list, and Proxmox's cluster resource list lags about ten seconds.
+  Any action end now refreshes, then again at 4, 11 and 20 seconds.
+- Inline-revealed forms were off screen (Snapshots under Templates, deletion review,
+  read errors at the top of Managed environments): forms and confirmations now open
+  in modals (ADR 0146), and read errors show beside their record.
+- The deletion review refused instances with a described snapshot: Proxmox stores
+  the snapshot description in place of the instance marker. It now accepts the
+  snapshot's own listed description.
+- Deletion confirmation failed with an HTTP error before sending anything: the fresh
+  storage inventory asked for `content=images,iso`, which Proxmox rejects. It now
+  reads the storage unfiltered. Generic provider errors now carry the HTTP status.
+- Activity never showed deletions: it now lists them read-only in a Deletions section.
+
+Also added: pull-to-refresh on the phone (machines and activity); ideas for the
+future of VMAnyware kept in `docs/future.md` (not planned).
+
+Uncommitted, awaiting the user's on-device verdict: the native tab bar rebuilt as a
+bare UITabBar over the web view, as in the owner's TrickTrack app, so the Liquid
+Glass selection lens samples the page.
+
+Next task: the user judges the tab bar's glass selector; then commit it, bump
+`bundle.iOS.bundleVersion` to 3 and upload TestFlight build 3. After that, an
+Impeccable audit of the app screen by screen, to agree on a UX/copy polish list.
 
 Next task: unchanged — documented fresh Proxmox setup (one user, one token,
 pool-scoped grants; ADR first).
