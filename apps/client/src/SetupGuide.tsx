@@ -169,6 +169,9 @@ ${v.user}@pve!${v.token}` },
       { en: "To take the app's access away, remove the token first, then the user, then the roles. The machines and the template stay: delete them separately if you no longer need them.", fr: "Pour retirer l'accès de l'app, supprimez d'abord le token, puis l'utilisateur, puis les rôles. Les machines et le template restent : supprimez-les à part si vous n'en avez plus besoin." },
       { en: "Keep this order: deleting the user first leaves the token's rights behind in /etc/pve/user.cfg, and they come back if a token with the same name is created again. The last line must print clean.", fr: "Gardez cet ordre : supprimer d'abord l'utilisateur laisse les droits du token dans /etc/pve/user.cfg, et ils reviennent si un token du même nom est recréé. La dernière ligne doit afficher clean." },
     ],
+    after: [
+      { en: "Lines saying \"ignore invalid acl token\" are expected: they are the removed token's rights, which the user deletion clears. Only the last line matters.", fr: "Les lignes « ignore invalid acl token » sont normales : ce sont les droits du token supprimé, que la suppression de l'utilisateur efface. Seule la dernière ligne compte." },
+    ],
     uses: ["user", "token"],
     code: v => `pveum user token remove ${v.user}@pve ${v.token}
 pveum user delete ${v.user}@pve

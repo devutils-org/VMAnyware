@@ -325,6 +325,13 @@ hover styles only apply to real pointers, docs/privacy.md for App Store
 Connect. Open on the server: VM 9001 (provisioned) and VM 9002 (interrupted
 creation, stopped) still to delete from the app, then the guide's removal step.
 Sideways scrolling in the creation sheet came from a visually hidden legend that WebKit laid out full width; fixed app-wide (fieldsets cannot widen sheets, dialogs never scroll sideways) and layout() now fails on any sideways-scrolling sheet, main or panel. 47/47 at 375, 390 and 1440 px.
+End state of the second field test: the guide's removal step printed clean
+(the "ignore invalid acl token" warnings between token and user deletion are
+expected and now explained in the guide); qm list shows only VM 100 and
+template 9000, and no vm-9001/9002 volumes remain. The owner's report did not
+state how 9001/9002 were deleted or whether Open terminal after the snapshot
+was retried on the device: those two app paths are not yet confirmed on real
+infrastructure.
 Build 3 in App Store Connect predates these fixes; the beta uses a new build.
 Next task: owner recreates the Proxmox setup with the updated guide and runs
 a full creation through the wizard, snapshots and terminal on the device.
