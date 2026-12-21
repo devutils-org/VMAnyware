@@ -332,7 +332,15 @@ template 9000, and no vm-9001/9002 volumes remain. The owner's report did not
 state how 9001/9002 were deleted or whether Open terminal after the snapshot
 was retried on the device: those two app paths are not yet confirmed on real
 infrastructure.
-Build 3 in App Store Connect predates these fixes; the beta uses a new build.
+Owner confirmed (2026-12-21) that Open terminal after the snapshot worked and
+that VMs 9001 and 9002 were deleted from the app (9002 through the unfinished
+setup flow). TestFlight build 0.1.0 (4) uploaded 2026-12-21 01:36 ("UPLOAD
+SUCCEEDED") from commit 31ee47c plus the bundleVersion bump; it is the beta
+candidate. Export compliance: standard encryption; France requires the ANSSI
+declaration. App reset on the owner's iPhone (debug build, same commit).
+Next task: once build 4 is processed, the owner answers export compliance and
+fills Test Information (texts prepared; privacy URL docs/privacy.md), then
+adds external testers.
 Next task: owner recreates the Proxmox setup with the updated guide and runs
 a full creation through the wizard, snapshots and terminal on the device.
 
