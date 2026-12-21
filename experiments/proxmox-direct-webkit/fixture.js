@@ -533,6 +533,15 @@
       sheet.scrollTop = keep;
       assert(c.top >= r.top - 1 && c.bottom <= r.bottom + 1, "Close button scrolls away with the sheet content");
     }
+    // Nothing scrolls sideways: not the page, not a sheet, not a panel.
+    for (const box of [...document.querySelectorAll("dialog[open], main, .content, .modal-body, .panel-body")]) {
+      if (!box.getClientRects().length || box.closest(".ssh-terminal, .xterm")) continue;
+      if (box.scrollWidth > box.clientWidth + 1) {
+        const edge = box.getBoundingClientRect().right;
+        const wide = [...box.querySelectorAll("*")].filter(el => el.getClientRects().length && !el.closest(".xterm, pre, .mono-scroll") && el.getBoundingClientRect().right > edge + 1).map(el => el.tagName.toLowerCase() + "." + el.className + "@" + Math.round(el.getBoundingClientRect().left) + "+" + Math.round(el.getBoundingClientRect().width)).join(" ; ");
+        assert(false, `Sideways scroll in ${box.tagName.toLowerCase()}.${box.className}: ${box.scrollWidth} > ${box.clientWidth}; over: ${wide}`);
+      }
+    }
     // No control in an open sheet looks selected before it is used.
     for (const sheet of document.querySelectorAll("dialog[open]")) assert(!sheet.querySelector("button:focus-visible, button:focus"), `A sheet opened with a focused button: "${sheet.querySelector("button:focus")?.textContent.trim() || sheet.querySelector("button:focus")?.getAttribute("aria-label")}"`);
     // Sibling buttons stacked one under the other share their left edge;

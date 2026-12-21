@@ -742,3 +742,10 @@ dialog:focus, dialog:focus-visible { outline: none; }
 .unfinished-setup { display: grid; gap: 10px; padding: 0 0 18px; border-bottom: 1px solid var(--line); }
 .unfinished-setup h2 { margin: 0; font-size: 17px; color: var(--warning, #e9c46a); }
 .unfinished-setup p { margin: 0; color: var(--soft); }
+
+/* Sheets and forms never scroll sideways. WebKit lays out a legend as a full
+   width box even when it is visually hidden, and a fieldset grows to its
+   widest child by default. */
+fieldset { min-inline-size: 0; }
+fieldset > legend.sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+dialog { overflow-x: hidden; }
