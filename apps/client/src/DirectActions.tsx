@@ -15,6 +15,7 @@ import { CreationCpuMemory, type ResourceStage } from "./CreationCpuMemory";
 import { CreationPrimaryDisk, type DiskStage } from "./CreationPrimaryDisk";
 import { invoke } from "@tauri-apps/api/core";
 import { when } from "./time";
+import { unfinishedCreations, type UnfinishedCreation } from "./unfinishedCreations";
 
 /** A lifecycle phase as a short, capitalised status word. */
 const phaseLabel = (phase: string) => { const words = phase.replace(/_/g, " "); return t(words.charAt(0).toUpperCase() + words.slice(1)); };
@@ -40,19 +41,8 @@ type Deletion = { instanceId: string; endpoint: string; name: string; target: { 
 // What a view needs to know about an action that just reached its end.
 export type SettledAction = { id: string; action: Operation["action"]; target: DirectActionRequest["target"]; phase: Operation["phase"]; note: string; snapshotName?: string };
 export const ENVIRONMENTS_CHANGED = "vmanyware-environments-changed";
-/** A dispatched creation whose setup never finished: its VM may exist but cannot start. */
-export type UnfinishedCreation = { id: string; node: string; vmid: number; name: string; resumable: boolean };
+export type { UnfinishedCreation } from "./unfinishedCreations";
 export type CreationFocus = { id: string; mode: "resume" | "delete" };
-const unfinishedCreations = (operations: Operation[]): UnfinishedCreation[] => {
-  // Only the newest creation per machine counts: an older one may describe a deleted VM whose ID was reused.
-  const latest = new Map<string, Operation>();
-  for (const operation of operations) if (operation.action === "create" && operation.creationConfirmed) {
-    const key = `${operation.target.node}/${operation.target.vmid}`, previous = latest.get(key);
-    if (!previous || operation.createdAt > previous.createdAt) latest.set(key, operation);
-  }
-  return [...latest.values()].filter(operation => !["provisioned", "cancelled", "acknowledged"].includes(operation.phase))
-    .map(operation => ({ id: operation.id, node: operation.target.node, vmid: operation.target.vmid, name: operation.name, resumable: !terminal(operation) }));
-};
 
 /** Runs reviewed actions from any section; its history renders into the Activity page through `historyHost`. */
 export function DirectActions({ connectionId, endpoint, request, historyHost, onPending, onClose, onSettled, onUnfinished, focus, onFocusClose, revision }: { connectionId: number; endpoint: string; request: DirectActionRequest | null; historyHost: HTMLElement | null; onPending: (count: number) => void; onClose: () => void; onSettled: (settled: SettledAction[]) => void ; onUnfinished?: (creations: UnfinishedCreation[]) => void; focus?: CreationFocus | null; onFocusClose?: () => void; revision?: number}) {
