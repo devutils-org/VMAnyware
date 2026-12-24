@@ -2,6 +2,7 @@
 members = [
     "apps/client/src-tauri",
     "apps/client/src-tauri/plugins/native-tabs",
+    "apps/tui",
     "server",
     "crates/definition",
 ]
