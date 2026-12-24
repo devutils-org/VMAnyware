@@ -341,6 +341,23 @@ declaration. App reset on the owner's iPhone (debug build, same commit).
 Next task: once build 4 is processed, the owner answers export compliance and
 fills Test Information (texts prepared; privacy URL docs/privacy.md), then
 adds external testers.
+2026-12-24 practices pass (owner asked to apply the DevUtils library pages on
+code architecture, testing, system architecture and performance where useful):
+macOS CI now runs every Keychain-free client test module (337 tests: control_plane,
+local_definitions, proxmox_direct, remote_connection, plus the Keychain-free ssh
+scope test; the rest of ssh stays local because it can reach a Keychain).
+Unfinished-creation detection moved to src/unfinishedCreations.ts with example and
+seeded property tests; the property check found that equal timestamps let history
+order decide whether a half-created VM was flagged (fixed: ties keep the unfinished
+one). Guest IPv4 selection gained a seeded property test (decoys, interface order,
+MAC case), checked by two hand mutations that it now kills. actions/tests.rs split
+by feature into actions/tests/ (helpers and fake Proxmox in mod.rs). Network
+timeouts were audited and are already bounded everywhere (HTTP 5 s connect / 15 s,
+SSH 10 s plus keepalive, stage guards 20-25 s); no blind mutation replay exists.
+One proxmox_direct run failed once out of 15 (test name not captured; 6 stressed
+runs at 48 threads passed): watch CI for a flaky test before trusting a red run.
+Merged main (standalone TUI): workspace members combined, its ADR renumbered 0150.
+Next task: if CI shows the flaky test, name it and fix its timing, not a rerun.
 Next task: owner recreates the Proxmox setup with the updated guide and runs
 a full creation through the wizard, snapshots and terminal on the device.
 
