@@ -179,20 +179,30 @@ impl Provider {
         let creation = op.creation.as_ref().ok_or(INVALID)?;
         let vmid = op.target.vmid.to_string();
         let config: Value = self
-            .get(&["nodes", &op.target.node, "qemu", &vmid, "config"], &[("current", "1")])
+            .get(
+                &["nodes", &op.target.node, "qemu", &vmid, "config"],
+                &[("current", "1")],
+            )
             .await?;
         let template = config
             .get("template")
             .is_some_and(|value| value.as_u64() == Some(1) || value.as_bool() == Some(true));
-        if template || config.get("description").and_then(Value::as_str) != Some(creation.marker().as_str()) {
+        if template
+            || config.get("description").and_then(Value::as_str) != Some(creation.marker().as_str())
+        {
             return Err("This VM no longer carries the environment's ownership marker. No guest command was sent.".into());
         }
         let power: Value = self
-            .get(&["nodes", &op.target.node, "qemu", &vmid, "status", "current"], &[])
+            .get(
+                &["nodes", &op.target.node, "qemu", &vmid, "status", "current"],
+                &[],
+            )
             .await?;
         if power.get("vmid").and_then(Value::as_u64) != Some(u64::from(op.target.vmid))
             || power.get("status").and_then(Value::as_str) != Some("running")
-            || power.get("qmpstatus").is_some_and(|value| value.as_str() != Some("running"))
+            || power
+                .get("qmpstatus")
+                .is_some_and(|value| value.as_str() != Some("running"))
         {
             return Err("The VM is not running. Start it, then open the terminal again.".into());
         }
@@ -380,6 +390,109 @@ mod tests {
                 .collect(),
         };
         assert!(select(data, mac).is_err());
+    }
+
+    /// Seeded generator: no dependency, and a failure names the seed to replay.
+    struct Seeded(u64);
+    impl Seeded {
+        fn next(&mut self, n: u32) -> u32 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((self.0 >> 33) % u64::from(n)) as u32
+        }
+        fn address(&mut self) -> Address {
+            let ip = Ipv4Addr::from((self.next(1 << 16) << 16) | self.next(1 << 16));
+            Address {
+                ip_address: ip.to_string(),
+                ip_address_type: if self.next(5) == 0 { "ipv6" } else { "ipv4" }.into(),
+                prefix: 1 + self.next(32) as u8,
+            }
+        }
+    }
+    fn outcome(result: Result<Option<GuestNetwork>, String>) -> Result<Option<Ipv4Addr>, String> {
+        result.map(|found| found.map(|network| network.ipv4))
+    }
+
+    #[test]
+    fn guest_network_selection_ignores_decoys_order_and_mac_case() {
+        // Hex letters, so the upper-case variant really differs.
+        let mac = "02:ab:cd:00:04:ef";
+        for seed in 1..=2000u64 {
+            let mut pick = Seeded(seed);
+            let own = (0..pick.next(3))
+                .map(|_| pick.address())
+                .collect::<Vec<_>>();
+            let decoys = (0..pick.next(4))
+                .map(|index| Interface {
+                    name: format!("eth{index}"),
+                    hardware_address: (pick.next(3) > 0)
+                        .then(|| format!("02:00:00:00:05:{index:02x}")),
+                    ip_addresses: (0..pick.next(3)).map(|_| pick.address()).collect(),
+                })
+                .collect::<Vec<_>>();
+            let build = |case_mac: &str, decoys: &[Interface], first: bool| {
+                let clone = |a: &Address| Address {
+                    ip_address: a.ip_address.clone(),
+                    ip_address_type: a.ip_address_type.clone(),
+                    prefix: a.prefix,
+                };
+                let own = Interface {
+                    name: "ens18".into(),
+                    hardware_address: Some(case_mac.into()),
+                    ip_addresses: own.iter().map(clone).collect(),
+                };
+                let mut result = decoys
+                    .iter()
+                    .map(|d| Interface {
+                        name: d.name.clone(),
+                        hardware_address: d.hardware_address.clone(),
+                        ip_addresses: d.ip_addresses.iter().map(clone).collect(),
+                    })
+                    .collect::<Vec<_>>();
+                if first {
+                    result.insert(0, own)
+                } else {
+                    result.push(own)
+                }
+                Network { result }
+            };
+            let alone = outcome(select(build(mac, &[], true), mac));
+            assert_eq!(
+                outcome(select(build(mac, &decoys, true), mac)),
+                alone,
+                "seed {seed}: decoys changed the result"
+            );
+            assert_eq!(
+                outcome(select(build(mac, &decoys, false), mac)),
+                alone,
+                "seed {seed}: interface order changed the result"
+            );
+            assert_eq!(
+                outcome(select(build(&mac.to_uppercase(), &decoys, true), mac)),
+                alone,
+                "seed {seed}: MAC case changed the result"
+            );
+            if let Ok(Some(ip)) = alone {
+                let address = own.iter().find(|a| a.ip_address == ip.to_string()).unwrap();
+                let mask = if address.prefix == 32 {
+                    0
+                } else {
+                    u32::MAX >> address.prefix
+                };
+                let host = u32::from(ip) & mask;
+                assert!(
+                    usable(ip),
+                    "seed {seed}: {ip} is not a unicast host address"
+                );
+                assert!(
+                    address.prefix >= 31 || (host != 0 && host != mask),
+                    "seed {seed}: {ip}/{} is a network or broadcast address",
+                    address.prefix
+                );
+            }
+        }
     }
 }
 
