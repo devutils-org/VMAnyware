@@ -358,6 +358,8 @@ One proxmox_direct run failed once out of 15 (test name not captured; 6 stressed
 runs at 48 threads passed): watch CI for a flaky test before trusting a red run.
 Merged main (standalone TUI): workspace members combined, its ADR renumbered 0150.
 Next task: if CI shows the flaky test, name it and fix its timing, not a rerun.
+TestFlight build 0.1.0 (5) uploaded 2026-12-24 22:13 ("UPLOAD SUCCEEDED") from 444ac01
+plus the bundleVersion bump; the owner's iPhone has the same commit as a debug install.
 Next task: owner recreates the Proxmox setup with the updated guide and runs
 a full creation through the wizard, snapshots and terminal on the device.
 
