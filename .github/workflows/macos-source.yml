@@ -31,7 +31,7 @@ concurrency:
 jobs:
   client:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       CARGO_BUILD_JOBS: '2'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -57,5 +57,9 @@ jobs:
           npm --prefix apps/client run build
       - name: Build actual macOS client with bundled assets
         run: cargo build --locked -p vmanyware-client --features tauri/custom-protocol
-      - name: Check identity scope without accessing a Keychain
-        run: cargo test --locked -p vmanyware-client --features tauri/custom-protocol macos_keychain_scope --lib
+      # Every client test module that never touches a Keychain or Secret Service.
+      # The ssh module stays out except for its Keychain-free scope test.
+      - name: Run client tests without accessing a Keychain
+        run: >-
+          cargo test --locked -p vmanyware-client --features tauri/custom-protocol --lib --
+          control_plane:: local_definitions:: proxmox_direct:: remote_connection:: macos_keychain_scope
