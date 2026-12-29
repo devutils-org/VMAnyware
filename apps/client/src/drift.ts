@@ -1,10 +1,10 @@
 /** A setting that no longer matches what VMAnyware created (Rust: actions/drift.rs). */
 export type Difference = { setting: Setting; expected: string; actual: string };
-export type Setting = "cpu" | "memory" | "disk" | "network_model" | "mac" | "bridge" | "vlan" | "network_cards";
+export type Setting = "cpu" | "memory" | "disk" | "network_model" | "mac" | "bridge" | "vlan" | "network_cards" | "package";
 
 const LABELS: Record<Setting, string> = {
   cpu: "vCPUs", memory: "Memory", disk: "Disk", network_model: "Network card model",
-  mac: "MAC address", bridge: "Network bridge", vlan: "VLAN tag", network_cards: "Network cards",
+  mac: "MAC address", bridge: "Network bridge", vlan: "VLAN tag", network_cards: "Network cards", package: "Package",
 };
 // Words Rust writes in place of a value.
 const WORDS: Record<string, string> = { missing: "missing", unreadable: "unreadable", none: "none" };

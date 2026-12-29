@@ -23,6 +23,11 @@ or delete the machine and recreate it from its definition. Automatic
 correction would need standing write access and would undo deliberate changes
 without review, against the confirmation rules.
 
-Changes inside the guest (packages, files, network configuration) are not
-compared. Checking declared packages through the guest agent is the possible
-next step.
+Declared packages are also checked inside the guest when it is running: a
+fixed read-only script run through the guest agent (`dpkg-query` only, the
+declarations as positional arguments, no free text) reports each declared
+package that is missing or at another version than declared. Its answer is
+parsed strictly (only declared names, each once, a final sentinel, no error
+output). A stopped guest or a failed agent read is shown as "packages not
+checked", never as a match. Extra packages are not reported, and files or
+network configuration inside the guest are not compared.

@@ -50,7 +50,16 @@ pub struct Observation {
     // Settings that no longer match the creation; absent in records read before it existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     differences: Option<Vec<super::drift::Difference>>,
+    // Whether declared packages were read inside the guest (running, agent answering).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    packages: Option<PackageCheck>,
     observed_at: u64,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PackageCheck {
+    Checked,
+    NotChecked,
 }
 impl Observation {
     fn new(kind: ObservationKind) -> Self {
@@ -60,6 +69,7 @@ impl Observation {
             configuration_changed: None,
             locked: None,
             differences: None,
+            packages: None,
             observed_at: now(),
         }
     }
@@ -72,13 +82,15 @@ impl Observation {
                     && self.configuration_changed.is_some()
                     && self.locked.is_some()
                     && self.differences.as_ref().is_none_or(|found| {
-                        found.len() <= 8 && found.iter().all(super::drift::Difference::valid)
+                        found.len() <= 8 + 128 && found.iter().all(super::drift::Difference::valid)
                     })
+                    && (self.packages.is_none() || self.differences.is_some())
             } else {
                 self.power.is_none()
                     && self.configuration_changed.is_none()
                     && self.locked.is_none()
                     && self.differences.is_none()
+                    && self.packages.is_none()
             }
     }
 }
@@ -272,7 +284,7 @@ impl Provider {
         source: &Operation,
         connection: u64,
     ) -> Result<Observation, String> {
-        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::time::timeout(std::time::Duration::from_secs(50), async {
             let inventory = self.inventory(connection).await?;
             if !inventory.machines.iter().any(|m| {
                 m.node == source.target.node
@@ -305,7 +317,19 @@ impl Provider {
             if before != after {
                 return Err("Configuration changed during observation.".into());
             }
-            let differences = super::drift::differences(&before, source)?;
+            let mut differences = super::drift::differences(&before, source)?;
+            // Inside the guest, only when it runs; a failed read is reported, not guessed.
+            let packages = if power == "running" {
+                match self.package_drift(source).await {
+                    Ok(found) => {
+                        differences.extend(found);
+                        PackageCheck::Checked
+                    }
+                    Err(_) => PackageCheck::NotChecked,
+                }
+            } else {
+                PackageCheck::NotChecked
+            };
             let expected = source
                 .first_start
                 .as_ref()
@@ -317,6 +341,7 @@ impl Provider {
                 configuration_changed: Some(config.digest != expected),
                 locked: Some(config.lock.is_some()),
                 differences: Some(differences),
+                packages: Some(packages),
                 observed_at: now(),
             })
         })

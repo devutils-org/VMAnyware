@@ -18,3 +18,10 @@ test("labels and words go through the translator, values do not", () => {
   const fr = { Memory: "Mémoire", missing: "absent", "{setting}: {expected} → {actual}": "{setting} : {expected} → {actual}" };
   assert.deepEqual(driftLines([{ setting: "memory", expected: "8192 MiB", actual: "missing" }], text => fr[text] ?? text), ["Mémoire : 8192 MiB → absent"]);
 });
+
+test("a package line names the declaration and what the guest has", () => {
+  assert.deepEqual(driftLines([
+    { setting: "package", expected: "git", actual: "missing" },
+    { setting: "package", expected: "curl=8.5.0-2", actual: "curl=8.1.0-1" },
+  ]), ["Package: git → missing", "Package: curl=8.5.0-2 → curl=8.1.0-1"]);
+});

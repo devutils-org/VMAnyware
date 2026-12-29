@@ -15,20 +15,21 @@ pub enum Setting {
     Bridge,
     Vlan,
     NetworkCards,
+    Package,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Difference {
-    pub(super) setting: Setting,
-    pub(super) expected: String,
-    pub(super) actual: String,
+    pub(in crate::proxmox_direct::actions) setting: Setting,
+    pub(in crate::proxmox_direct::actions) expected: String,
+    pub(in crate::proxmox_direct::actions) actual: String,
 }
 impl Difference {
     pub(super) fn valid(&self) -> bool {
         [&self.expected, &self.actual]
             .iter()
-            .all(|text| !text.is_empty() && text.len() <= 64 && !text.contains(char::is_control))
+            .all(|text| !text.is_empty() && text.len() <= 160 && !text.contains(char::is_control))
             && self.expected != self.actual
     }
 }

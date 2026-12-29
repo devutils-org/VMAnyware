@@ -380,6 +380,13 @@ The WebKit fixture (experiments/proxmox-direct-webkit) now times out at
 stash): the form is present and visible but wait() never resolves. Its new
 drift assertion is therefore unverified. Next task: repair that harness (likely
 the macOS update), then run all 47 scenarios.
+Package drift (same day, ADR 0151): when the guest runs, Check status also runs a
+fixed read-only dpkg-query script through the guest agent and lists declared
+packages that are missing or at another version; a stopped guest or failed read
+shows "packages not checked". Tests: parser and real-script tests in
+packages.rs, fake-Proxmox path in the registry test (git missing reported, no
+exec on a stopped guest); proxmox_direct 175/175, JS 50/50, clippy clean.
+Installed on the iPhone; not yet run against the real Proxmox.
 
 Backlog from that test, to do after it ends (owner asked to wait):
 - Guide: show the values used above each command; validate the machine range

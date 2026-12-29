@@ -61,6 +61,21 @@ async fn environment_registry_observes_identity_not_vmid_and_keeps_failures_sepa
         observed["observation"]["differences"],
         serde_json::json!([])
     );
+    assert_eq!(observed["observation"]["packages"], "checked");
+    assert_eq!(f.drift_execs.load(Ordering::SeqCst), 1);
+    f.env_git_missing.store(true, Ordering::SeqCst);
+    let drifted = serde_json::to_value(
+        state
+            .observe_retained_environment(id, &instance)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        drifted["observation"]["differences"],
+        serde_json::json!([{"setting":"package","expected":"git","actual":"missing"}])
+    );
+    f.env_git_missing.store(false, Ordering::SeqCst);
     f.changed.store(true, Ordering::SeqCst);
     let changed = serde_json::to_value(
         state
@@ -85,6 +100,10 @@ async fn environment_registry_observes_identity_not_vmid_and_keeps_failures_sepa
     )
     .unwrap();
     assert_eq!(stopped["observation"]["power"], "stopped");
+    // A stopped guest is not asked anything; its packages are reported as not checked.
+    let execs = f.drift_execs.load(Ordering::SeqCst);
+    assert_eq!(stopped["observation"]["packages"], "not_checked");
+    assert_eq!(f.drift_execs.load(Ordering::SeqCst), execs);
     assert!(state.prepare_environment_ssh(id, &instance).await.is_err());
     f.env_stopped.store(false, Ordering::SeqCst);
     f.env_foreign.store(true, Ordering::SeqCst);

@@ -168,6 +168,8 @@ struct Fixture {
     env_foreign: Arc<AtomicBool>,
     env_stopped: Arc<AtomicBool>,
     env_forbidden: Arc<AtomicBool>,
+    env_git_missing: Arc<AtomicBool>,
+    drift_execs: Arc<AtomicUsize>,
     deletion_fixture: Arc<std::sync::Mutex<DeletionFixture>>,
     delete_requests: Arc<AtomicUsize>,
     delete_upid: String,
@@ -203,6 +205,10 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
     let stopped = env_stopped.clone();
     let env_forbidden = Arc::new(AtomicBool::new(false));
     let forbidden = env_forbidden.clone();
+    let env_git_missing = Arc::new(AtomicBool::new(false));
+    let git_missing = env_git_missing.clone();
+    let drift_execs = Arc::new(AtomicUsize::new(0));
+    let drift_count = drift_execs.clone();
     let deletion_fixture = Arc::new(std::sync::Mutex::new(DeletionFixture::default()));
     let deletion_state = deletion_fixture.clone();
     let delete_requests = Arc::new(AtomicUsize::new(0));
@@ -516,7 +522,26 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                 {
                     let body: serde_json::Value =
                         serde_json::from_slice(&request[header_end..]).unwrap();
-                    if body["command"][0] == "/usr/bin/timeout" {
+                    if body["command"][6] == "vmanyware-package-drift" {
+                        let args = body["command"].as_array().unwrap();
+                        assert_eq!(
+                            &args[..3],
+                            &[
+                                serde_json::json!("/usr/bin/timeout"),
+                                serde_json::json!("--kill-after=5"),
+                                serde_json::json!("30")
+                            ]
+                        );
+                        assert_eq!(
+                            &args[7..],
+                            &[
+                                serde_json::json!("build-essential"),
+                                serde_json::json!("git")
+                            ]
+                        );
+                        drift_count.fetch_add(1, Ordering::SeqCst);
+                        serde_json::json!({"data":{"pid":45}})
+                    } else if body["command"][0] == "/usr/bin/timeout" {
                         let args = body["command"].as_array().unwrap();
                         let verify = args[2] == "60";
                         assert_eq!(args[0], "/usr/bin/timeout");
@@ -865,6 +890,10 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
                     } else {
                         serde_json::json!({"data":{"exited":1,"exitcode":if matches!(reply,Reply::FailedPackageInstall){1}else{0},"out-data":"","err-data":"","out-truncated":0,"err-truncated":0}})
                     }
+                } else if action == Action::Create
+                    && path == "/api2/json/nodes/pve/qemu/401/agent/exec-status?pid=45"
+                {
+                    serde_json::json!({"data":{"exited":1,"exitcode":0,"out-data":if git_missing.load(Ordering::SeqCst){"missing git\nVMANYWARE_PACKAGES_CHECKED\n"}else{"VMANYWARE_PACKAGES_CHECKED\n"},"err-data":"","out-truncated":0,"err-truncated":0}})
                 } else if action == Action::Create
                     && path == "/api2/json/nodes/pve/qemu/401/agent/exec-status?pid=44"
                 {
@@ -1247,6 +1276,8 @@ async fn fixture(reply: Reply, kind: MachineKind, action: Action) -> Fixture {
         env_foreign,
         env_stopped,
         env_forbidden,
+        env_git_missing,
+        drift_execs,
         deletion_fixture,
         delete_requests,
         delete_upid,
