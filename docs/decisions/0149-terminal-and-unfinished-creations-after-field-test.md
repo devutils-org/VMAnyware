@@ -1,6 +1,7 @@
 # ADR 0149 — Terminal access after changes, and unfinished creations in Machines
 
-Status: implemented locally; owner field test on the home Proxmox pending.
+Status: implemented; confirmed by the owner on the home Proxmox on 2026-12-21
+(Open terminal after a rollback, and VM 9002 deleted through the unfinished-setup flow).
 
 ## Context
 

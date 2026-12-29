@@ -2,36 +2,52 @@
 
 <h1 align="center">VMAnyware</h1>
 
-<p align="center">Reproducible environments on your own Proxmox homelab.</p>
+<p align="center">Reproducible environments on your own Proxmox homelab, from your iPhone.</p>
 
 <p align="center">
-  <a href="https://devutils-org.github.io/tools/vmanyware/">Website</a> ·
+  <a href="https://devutils-org.com/tools/vmanyware/">Website</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="https://github.com/devutils-org">devutils</a>
 </p>
 
-## Direct Proxmox client migration
+## Current state (December 2026)
 
-The application entry point now connects directly to Proxmox over verified HTTPS,
-without a separate VMAnyware service. It reads version, nodes and the VM/container
-inventory visible to an API token. Reviewed start/graceful shutdown retain task
-identity in a local journal and resume GET-only tracking without automatic replay.
-It remembers public connection settings and optionally saves the API token in the
-iOS device Keychain after a verified connection (ADR 0101). Other platforms keep
-the token in native connection memory. Direct guest SSH, snapshot listing and
-reviewed disk snapshot creation/restoration and a private local definition catalog
-are available. Direct provisioning, recovery and retained-definition recreation
-are implemented with local/generated-provider evidence. Real provider/device
-acceptance remains open.
-The existing server-backed implementation below does not establish direct-mode support.
-See [setup and acceptance](docs/direct-proxmox.md) and [ADR 0099](docs/decisions/0099-direct-proxmox-client-first.md).
+VMAnyware is a direct client: the iPhone app talks to Proxmox VE over verified
+HTTPS with a least-privilege API token. There is no VMAnyware service and no
+account. The token can be saved in the iOS Keychain (ADR 0101).
 
-## First iPhone test
+**Tested on a real Proxmox.** In December 2026 the owner ran the full journey
+on a home Proxmox from an iPhone 15, on a server prepared from nothing with the
+app's setup guide:
 
-From this repository on the configured Mac, run `make ios-iphone` and leave that
+- the guide's steps: Debian 13 template, user, token, roles and grants, checked
+  effective rights, and a removal step that left nothing behind;
+- a device SSH key and a definition in the Library;
+- creation through the step-by-step wizard: clone, resources, Cloud-Init,
+  packages and guest readiness; an interrupted creation stays flagged in
+  Machines with Finish setup or Delete VM (ADR 0149);
+- an SSH terminal with the host key checked against the guest agent, over Wi-Fi
+  and over 4G through a VPN;
+- a snapshot, a file change and a restore that brought the file back;
+- start, graceful shutdown, deletion and recreation from a kept definition.
+
+See the [end-to-end test](docs/end-to-end-test.md), the
+[direct client setup](docs/direct-proxmox.md) and [STATE.md](STATE.md).
+
+**Beta.** TestFlight build 0.1.0 (5) is available to invited testers.
+
+**Not validated yet:** Android, macOS, Linux and Windows with the direct
+client; templates other than the guide's Debian 13; more than one Proxmox
+host. The app is in English, partly translated into French. This is not a
+release, and no audited completion percentage is claimed.
+
+## Try it on an iPhone
+
+From this repository on a Mac with Xcode, run `make ios-iphone` and leave that
 terminal open. In Xcode, select your physical iPhone and press **Run** (`Cmd+R`).
-See the [short first-test guide](docs/iphone-first-test.md) for signing, connection
-inputs and the boundary before real VM changes. No VMAnyware service is required.
+Then open "First time? Set up your Proxmox server" on the connection screen.
+See the [short first-test guide](docs/iphone-first-test.md) for signing and
+connection inputs. Real VM changes always need your explicit review.
 
 ## Historical Linux server package
 

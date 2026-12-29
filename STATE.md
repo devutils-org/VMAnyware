@@ -362,6 +362,12 @@ TestFlight build 0.1.0 (5) uploaded 2026-12-24 22:13 ("UPLOAD SUCCEEDED") from 4
 plus the bundleVersion bump; the owner's iPhone has the same commit as a debug install.
 Next task: owner recreates the Proxmox setup with the updated guide and runs
 a full creation through the wizard, snapshots and terminal on the device.
+2026-12-29 public status refresh (owner asked): README's opening sections now
+state the direct client, the December field tests and the TestFlight beta; ADR
+0149 marked confirmed; GitHub repository description updated. The DevUtils site
+(devutils-org.com, commit cefcac5) rewrites the VMAnyware page, index entry and
+an ADR 0149 field-test case; site tests 361/361 and the full build (links, SEO)
+passed. Keep both in step with STATE.md after the next field test.
 
 Backlog from that test, to do after it ends (owner asked to wait):
 - Guide: show the values used above each command; validate the machine range
