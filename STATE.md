@@ -387,6 +387,8 @@ shows "packages not checked". Tests: parser and real-script tests in
 packages.rs, fake-Proxmox path in the registry test (git missing reported, no
 exec on a stopped guest); proxmox_direct 175/175, JS 50/50, clippy clean.
 Installed on the iPhone; not yet run against the real Proxmox.
+TestFlight build 0.1.0 (6) uploaded 2026-12-29 ("EXPORT SUCCEEDED", destination upload) from
+9cc119d: drift report and package check, for the beta tester who asked about drift.
 
 Backlog from that test, to do after it ends (owner asked to wait):
 - Guide: show the values used above each command; validate the machine range
