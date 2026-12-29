@@ -47,6 +47,9 @@ pub struct Observation {
     power: Option<String>,
     configuration_changed: Option<bool>,
     locked: Option<bool>,
+    // Settings that no longer match the creation; absent in records read before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    differences: Option<Vec<super::drift::Difference>>,
     observed_at: u64,
 }
 impl Observation {
@@ -56,6 +59,7 @@ impl Observation {
             power: None,
             configuration_changed: None,
             locked: None,
+            differences: None,
             observed_at: now(),
         }
     }
@@ -67,10 +71,14 @@ impl Observation {
                     .is_some_and(|p| matches!(p, "running" | "stopped"))
                     && self.configuration_changed.is_some()
                     && self.locked.is_some()
+                    && self.differences.as_ref().is_none_or(|found| {
+                        found.len() <= 8 && found.iter().all(super::drift::Difference::valid)
+                    })
             } else {
                 self.power.is_none()
                     && self.configuration_changed.is_none()
                     && self.locked.is_none()
+                    && self.differences.is_none()
             }
     }
 }
@@ -297,6 +305,7 @@ impl Provider {
             if before != after {
                 return Err("Configuration changed during observation.".into());
             }
+            let differences = super::drift::differences(&before, source)?;
             let expected = source
                 .first_start
                 .as_ref()
@@ -307,6 +316,7 @@ impl Provider {
                 power: Some(power),
                 configuration_changed: Some(config.digest != expected),
                 locked: Some(config.lock.is_some()),
+                differences: Some(differences),
                 observed_at: now(),
             })
         })

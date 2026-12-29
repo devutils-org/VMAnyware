@@ -1476,6 +1476,8 @@ pub(crate) mod resources;
 
 pub(crate) mod disk;
 
+pub(crate) mod drift;
+
 pub(crate) mod cloud_init;
 
 pub(crate) mod post_snapshot;

@@ -1703,19 +1703,20 @@ fn efi_fixture(f: &Fixture) {
 }
 
 // Tests by feature; the fake Proxmox and shared helpers above serve them all.
-mod lifecycle;
-mod snapshot;
-mod restore;
-mod clone;
-mod sizing;
-mod seeds;
-mod first_start;
-mod template_preflight;
-mod recreation;
 mod cleanup;
-mod retained_deletion;
+mod clone;
 mod deletion_review;
-mod registry;
+mod drift_check;
+mod first_start;
 mod full_workflow;
-mod provisioning_gate;
+mod lifecycle;
 mod network_and_firmware;
+mod provisioning_gate;
+mod recreation;
+mod registry;
+mod restore;
+mod retained_deletion;
+mod seeds;
+mod sizing;
+mod snapshot;
+mod template_preflight;

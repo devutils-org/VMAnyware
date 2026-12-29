@@ -57,6 +57,10 @@ async fn environment_registry_observes_identity_not_vmid_and_keeps_failures_sepa
     assert_eq!(observed["observation"]["kind"], "owned");
     assert_eq!(observed["observation"]["power"], "running");
     assert_eq!(observed["observation"]["configurationChanged"], false);
+    assert_eq!(
+        observed["observation"]["differences"],
+        serde_json::json!([])
+    );
     f.changed.store(true, Ordering::SeqCst);
     let changed = serde_json::to_value(
         state
@@ -68,7 +72,8 @@ async fn environment_registry_observes_identity_not_vmid_and_keeps_failures_sepa
     assert_eq!(changed["observation"]["configurationChanged"], true);
     // A snapshot, rollback or edit after provisioning changes the digest; the
     // same running machine still gets its MAC-bound address for SSH.
-    let target = serde_json::to_value(state.prepare_environment_ssh(id, &instance).await.unwrap()).unwrap();
+    let target =
+        serde_json::to_value(state.prepare_environment_ssh(id, &instance).await.unwrap()).unwrap();
     assert_eq!(target["target"]["host"], "192.0.2.41");
     f.changed.store(false, Ordering::SeqCst);
     f.env_stopped.store(true, Ordering::SeqCst);
@@ -91,6 +96,7 @@ async fn environment_registry_observes_identity_not_vmid_and_keeps_failures_sepa
     )
     .unwrap();
     assert_eq!(foreign["observation"]["kind"], "identity_mismatch");
+    assert!(foreign["observation"].get("differences").is_none());
     assert!(foreign["observation"]["power"].is_null());
     assert!(state.prepare_environment_ssh(id, &instance).await.is_err());
     f.env_foreign.store(false, Ordering::SeqCst);

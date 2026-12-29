@@ -12,11 +12,12 @@ import { when } from "./time";
 import { Modal, ModalHeader } from "./Modal";
 import { ENVIRONMENTS_CHANGED } from "./DirectActions";
 import { t } from "./i18n";
+import { driftLines, type Difference } from "./drift";
 
-type Observation = { kind: "owned" | "identity_mismatch" | "not_visible" | "unavailable"; power: string | null; configurationChanged: boolean | null; locked: boolean | null; observedAt: number };
+type Observation = { kind: "owned" | "identity_mismatch" | "not_visible" | "unavailable"; power: string | null; configurationChanged: boolean | null; locked: boolean | null; differences?: Difference[] | null; observedAt: number };
 type Environment = { recreatedFrom?: RecreationSource | null; origin?: "provisioned" | "incomplete_cleanup"; recreation?: Mapping | null; deletionAttempt?: DeletionAttempt | null; deletion?: DeletionReview | null; instanceId: string; operationId: string; endpoint: string; target: { node: string; vmid: number }; name: string; definitionHash: string; canonicalYaml: string; planHash: string; guestUser: string; provisioned: { network: GuestNetwork; observedAt: number } | null; observation: Observation | null };
 const observationText = (value: Observation) => value.kind === "owned"
-  ? t("Same machine as created · Proxmox power: {power}", { power: value.power ?? "?" }) + (value.locked ? t(" · locked") : "") + (value.configurationChanged ? t(" · configuration changed since creation") : "")
+  ? t("Same machine as created · Proxmox power: {power}", { power: value.power ?? "?" }) + (value.locked ? t(" · locked") : "") + (value.configurationChanged && !value.differences ? t(" · configuration changed since creation") : "")
   : value.kind === "identity_mismatch" ? t("The visible VM does not match the retained identity. This ID now belongs to another machine.")
   : value.kind === "not_visible" ? t("Not visible to this token on its node. That does not prove it was deleted.")
   : t("Observation unavailable. Check the network and permissions.");
@@ -82,6 +83,11 @@ export function DirectEnvironments({ native, connectionId = null, endpoint = nul
           {!record.provisioned && <p>{t("Incomplete creation retained for cleanup. It was never verified as ready.")}</p>}
           {record.recreatedFrom && <RecreationLineage source={record.recreatedFrom} />}
           {record.observation && <p role="status" className="environment-observation">{observationText(record.observation)} <span className="hint">· {when(record.observation.observedAt)}</span></p>}
+          {record.observation?.kind === "owned" && record.observation.differences && (record.observation.differences.length
+            ? <div className="environment-drift" role="status"><p>{t("Differs from its definition:")}</p>
+                <ul className="mono">{driftLines(record.observation.differences, t).map(line => <li key={line}>{line}</li>)}</ul>
+                <p className="hint">{t("VMAnyware leaves it as it is. To go back, restore a snapshot, or delete the machine and recreate it from its definition.")}</p></div>
+            : <p className="hint environment-drift">{t("Matches its definition: vCPUs, memory, disk and network card.")}</p>)}
           <div className="actions-row environment-actions">
             <button type="button" className="primary" disabled={busy || !connected || !openSsh || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "ssh")}><Icon name="terminal" size={18} />{t("Open terminal")}</button>
             <button type="button" disabled={busy || !connected || !record.provisioned || !!record.deletionAttempt} onClick={() => void read(record, "observe")}>{t("Check status")}</button>

@@ -490,6 +490,9 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .environment-head h3 { margin: 0; font-size: 16px; }
 .environment-head p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 .environment-observation { margin: 0; font-size: 14px; }
+.environment-drift { margin: 0; font-size: 14px; }
+.environment-drift p { margin: 0; }
+.environment-drift ul { margin: 6px 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }
 .direct-app .environment-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .direct-app .environment-actions button { margin: 0; justify-content: center; gap: 6px; }
 .direct-app .environment-actions button.primary { grid-column: 1 / -1; min-height: 48px; }

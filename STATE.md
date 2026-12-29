@@ -368,6 +368,18 @@ state the direct client, the December field tests and the TestFlight beta; ADR
 (devutils-org.com, commit cefcac5) rewrites the VMAnyware page, index entry and
 an ADR 0149 field-test case; site tests 361/361 and the full build (links, SEO)
 passed. Keep both in step with STATE.md after the next field test.
+2026-12-29 drift report (ADR 0151, from a LinkedIn question): "Check status" on a
+saved environment lists settings that differ from the creation (vCPUs, memory,
+disk, NIC model/MAC/bridge/VLAN, NIC count), created and current value side by
+side; read-only, never corrects. Rust: actions/drift.rs, tests drift_check plus
+the registry observation test; proxmox_direct 173/173, clippy and fmt clean. JS:
+src/drift.ts with tests (49/49), tsc clean. Debug build installed and launched
+on the iPhone; not yet seen by the owner against the real Proxmox.
+The WebKit fixture (experiments/proxmox-direct-webkit) now times out at
+"connection form" for every scenario, also without this change (checked on a
+stash): the form is present and visible but wait() never resolves. Its new
+drift assertion is therefore unverified. Next task: repair that harness (likely
+the macOS update), then run all 47 scenarios.
 
 Backlog from that test, to do after it ends (owner asked to wait):
 - Guide: show the values used above each command; validate the machine range

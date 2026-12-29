@@ -76,7 +76,7 @@ impl DiskStep {
     }
 }
 
-fn volume_size(value: &str, volume: &str) -> Option<u64> {
+pub(super) fn volume_size(value: &str, volume: &str) -> Option<u64> {
     let mut fields = value.split(',');
     if fields.next()? != volume {
         return None;
